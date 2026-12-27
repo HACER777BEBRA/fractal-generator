@@ -15,7 +15,13 @@
     only: params.get('only') || params.get('fractal'), // показывать только эту сцену
     groups: params.get('show') ? params.get('show').split(',') : null, // какие группы показывать
     wallpaper: params.get('wallpaper') === '1', // без подписи, курсора и клавиш
+    stay: false,                           // повторять текущую сцену с новыми числами
   };
+  try { // выбранное в меню; то, что задано в адресе, важнее
+    const saved = JSON.parse(localStorage.getItem('settings')) || {};
+    for (const k of ['fps', 'scale', 'speed']) if (!params.has(k) && Number.isFinite(saved[k])) cfg[k] = saved[k];
+    if (!cfg.groups && Array.isArray(saved.groups)) cfg.groups = saved.groups;
+  } catch { /* память браузера недоступна */ }
 
   // Палитры: по 6 цветов, замкнуты в кольцо
   const PALETTES = [
@@ -94,11 +100,10 @@
 
   // ---------- Чёткость ----------
   // Подстраивается под видеокарту в обе стороны: тяжёлой сцене меньше точек, лёгкой — все
-  const BUDGET = 0.78 * 1000 / Math.min(60, cfg.fps || 60); // мс видеокарты на кадр
   const quality = {}; // с чего начинать следующую сцену этой группы
   let spent = 0, samples = 0;
   function adapt(raw) {
-    const s = scene;
+    const s = scene, BUDGET = 0.78 * 1000 / Math.min(60, cfg.fps || 60); // мс видеокарты на кадр
     let ms = null;
     if (E.timer) {
       for (let v; (v = E.timer.read()) !== null;) ms = v;
@@ -205,15 +210,20 @@
     };
   }
   const only = CATALOG.find((f) => f.id === cfg.only);
-  const bags = {};
-  for (const g in GROUPS) {
-    const items = CATALOG.filter((f) => f.group === g);
-    if (items.length && (!cfg.groups || cfg.groups.includes(g))) bags[g] = makeBag(items);
+  let bags, nextGroup;
+  function fillBags() {
+    bags = {};
+    for (const g in GROUPS) {
+      const items = CATALOG.filter((f) => f.group === g);
+      if (items.length && (!cfg.groups || cfg.groups.includes(g))) bags[g] = makeBag(items);
+    }
+    if (!Object.keys(bags).length) bags.fractal = makeBag(FRACTALS);
+    nextGroup = makeBag(Object.keys(bags).flatMap((g) => Array(GROUPS[g].weight).fill(g)));
   }
-  if (!Object.keys(bags).length) bags.fractal = makeBag(FRACTALS);
-  const nextGroup = makeBag(Object.keys(bags).flatMap((g) => Array(GROUPS[g].weight).fill(g)));
+  fillBags();
   let favoriteBag = null; // если задан — показываем только избранное
   function chooseNext() {
+    if (cfg.stay && scene) return newScene(scene.f);
     if (favoriteBag) {
       const fav = favoriteBag(), f = CATALOG.find((x) => x.id === fav.id);
       if (f) return newScene(f, fav);
@@ -347,6 +357,12 @@
       c.getContext('2d').drawImage(canvas, (tw - iw) / 2, (th - ih) / 2, iw, ih);
       return c.toDataURL('image/jpeg', 0.72);
     },
+    // Настройки из меню. fresh — следующую сцену надо выбрать заново
+    configure(change, fresh) {
+      Object.assign(cfg, change); due = 0;
+      if (!fresh) return;
+      fillBags(); dispose(upcoming); upcoming = null;
+    },
     playFavorites(list) {
       favoriteBag = list && list.length ? makeBag(list) : null;
       dispose(upcoming); upcoming = null;
@@ -355,10 +371,10 @@
   const ui = createUI(app);
 
   // Для проверки: открыть сцену id на доле пути part (0..1), нарисовать frames кадров с чёткостью q
-  window.debugShow = (id, part, frames = 24, q = 1) => {
+  window.debugShow = (id, part, frames = 24, q = 1, fresh = false) => {
     paused = true; frame = 0;
     const f = CATALOG.find((x) => x.id === id);
-    if (scene.f !== f) show(newScene(f));
+    if (scene.f !== f || fresh) show(newScene(f));
     mixing = 0; scene.quality = q;
     if (scene.sim) {
       while (scene.age < f.duration * part) { scene.age += 1 / 60; stepSim(scene, 1 / 60); if (scene.age % 0.5 < 1 / 60) render(); }

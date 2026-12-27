@@ -142,6 +142,81 @@ window.createUI = function (app) {
   addEventListener('dragover', (e) => e.preventDefault());
   addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) listen(() => app.audio.file(f)); });
 
+  // ---------- Меню слева: поиск, превью, настройки ----------
+  const plain = (t) => t.toLowerCase().replace(/ё/g, 'е');
+  const AUTOMATA = ['smoothlife', 'langton', 'crystal', 'margolus', 'wolfram', 'conway', 'cyclic', 'ising', 'forest', 'snowflake', 'lenia', 'sandpile',
+    'brain', 'wireworld', 'sand', 'day-night', 'growth', 'fredkin', 'rug', 'worms', 'traffic', 'wator']; // находятся по слову «автомат»
+  const find = $('find'), tiles = [];
+  let menuOn = false;
+  function buildMenu() {
+    for (const g in app.GROUPS) {
+      const list = app.CATALOG.filter((f) => f.group === g);
+      if (!list.length) continue;
+      const section = el('section'), head = el('h2', app.GROUPS[g].name), count = el('span'), box = el('div', '', 'tiles');
+      head.append(count);
+      for (const f of list) {
+        const tile = el('button', '', 'tile'), frame = el('i'), img = el('img'), info = INFO[f.id] || {};
+        img.loading = 'lazy'; img.alt = ''; img.src = `previews/${f.id}.webp`; img.onerror = () => img.remove(); // нет превью — останется пустая рамка
+        frame.append(img); tile.append(frame, f.name);
+        tile.onclick = (e) => { if (app.paused) pause(); app.open({ id: f.id }); if (e.detail) tile.blur(); };
+        box.append(tile);
+        tiles.push({ f, tile, section, count, name: plain(`${f.name} ${app.GROUPS[g].name} ${f.id}${AUTOMATA.includes(f.id) ? ' клеточный автомат' : ''}`), text: plain(`${info.text || ''} ${info.rule || ''}`) });
+      }
+      section.append(head, box); $('scenes').append(section);
+    }
+    $('scenes').append(Object.assign(el('p', 'Ничего не нашлось'), { id: 'none' }));
+  }
+  function search() {
+    const words = plain(find.value).split(/\s+/).filter(Boolean), has = (t) => words.every((w) => t.includes(w));
+    let hits = tiles.filter((t) => has(t.name));
+    if (!hits.length) hits = tiles.filter((t) => has(t.text)); // в названиях нет — ищем в описаниях
+    const seen = new Map();
+    for (const t of tiles) { const on = hits.includes(t); t.tile.hidden = !on; seen.set(t.section, [(seen.get(t.section) || [0])[0] + on, t.count]); }
+    for (const [section, [n, count]] of seen) { section.hidden = !n; count.textContent = n; }
+    $('none').hidden = hits.length > 0;
+    return hits;
+  }
+  function markCurrent(scroll) {
+    for (const { f, tile } of tiles) {
+      const on = f === app.scene.f; tile.setAttribute('aria-current', on);
+      if (on && scroll) tile.scrollIntoView({ block: 'center' });
+    }
+  }
+  function setMenu(on) {
+    if (on && !tiles.length) { buildMenu(); search(); }
+    menuOn = on; body.classList.toggle('menu', on); $('menu').inert = !on; $('b-menu').setAttribute('aria-expanded', on);
+    if (on) { fillSetup(); markCurrent(true); find.focus({ preventScroll: true }); find.select(); } else if ($('menu').contains(document.activeElement)) document.activeElement.blur();
+    awake();
+  }
+  find.oninput = () => { search(); $('scenes').scrollTop = 0; };
+  find.onkeydown = (e) => { if (e.key === 'Enter') { const hit = search()[0]; if (hit && find.value.trim()) hit.tile.click(); } };
+  $('b-menu').onclick = () => setMenu(true);
+  $('b-close').onclick = () => setMenu(false);
+
+  function change(values, fresh) {
+    app.configure(values, fresh);
+    const { stay, ...keep } = values; // повтор сцены действует до закрытия окна
+    if (Object.keys(keep).length) store.set('settings', { ...store.get('settings', {}), ...keep });
+    fillSetup();
+  }
+  function fillSetup() {
+    for (const b of document.querySelectorAll('.pick button')) b.setAttribute('aria-pressed', app.cfg[b.parentNode.dataset.key] === +b.dataset.value);
+    $('stay').checked = app.cfg.stay;
+    for (const box of $('groups').querySelectorAll('input')) box.checked = !app.cfg.groups || app.cfg.groups.includes(box.value);
+  }
+  for (const b of document.querySelectorAll('.pick button')) b.onclick = () => change({ [b.parentNode.dataset.key]: +b.dataset.value });
+  $('stay').onchange = (e) => change({ stay: e.target.checked }, true);
+  for (const g in app.GROUPS) {
+    const row = el('label'), box = Object.assign(el('input'), { type: 'checkbox', value: g });
+    box.onchange = () => {
+      const on = [...$('groups').querySelectorAll('input')].filter((x) => x.checked).map((x) => x.value);
+      if (!on.length) { box.checked = true; say('Хотя бы одна группа должна остаться'); return; }
+      change({ groups: on.length === Object.keys(app.GROUPS).length ? null : on }, true);
+    };
+    row.append(box, app.GROUPS[g].name); $('groups').append(row);
+  }
+  $('b-setup').onclick = () => { const open = $('setup').hidden; $('setup').hidden = !open; $('b-setup').setAttribute('aria-expanded', open); };
+
   // ---------- Кнопки и клавиши ----------
   function fullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); }
   function pause() { app.togglePause(); $('b-pause').textContent = app.paused ? 'Продолжить' : 'Пауза'; }
@@ -155,20 +230,21 @@ window.createUI = function (app) {
   let idle = 0;
   function awake() {
     body.classList.remove('idle'); clearTimeout(idle);
-    idle = setTimeout(() => { if ($('favorites').hidden && $('music').hidden && !$('bar').matches(':hover, :focus-within')) body.classList.add('idle'); }, 2800);
+    idle = setTimeout(() => { if (!menuOn && $('favorites').hidden && $('music').hidden && !$('bar').matches(':hover, :focus-within') && !$('b-menu').matches(':hover, :focus-visible')) body.classList.add('idle'); }, 2800);
   }
   body.classList.add('idle');
   if (!quiet) {
     addEventListener('mousemove', () => { awake(); if (!infoOn) showCaption(); });
     addEventListener('focusin', awake);
-    app.canvas.addEventListener('click', closeSheets);
+    app.canvas.addEventListener('click', () => { closeSheets(); if (menuOn) setMenu(false); });
     app.canvas.addEventListener('dblclick', fullscreen);
     const keys = {
       Space: next, ArrowRight: next, KeyI: actions['b-info'], KeyS: saveFavorite, KeyL: actions['b-list'], KeyM: actions['b-music'], KeyP: pause, KeyF: fullscreen,
-      KeyC: () => app.nextPalette(), ArrowUp: () => app.faster(1.25), ArrowDown: () => app.faster(0.8), Escape: closeSheets,
+      KeyC: () => app.nextPalette(), ArrowUp: () => app.faster(1.25), ArrowDown: () => app.faster(0.8), Escape: () => { closeSheets(); if (menuOn) setMenu(false); }, Slash: () => setMenu(!menuOn),
     };
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey || !keys[e.code]) return;
+      if (e.target === find && e.code !== 'Escape') return; // в поиске клавиши печатают
       if (e.code === 'Space' && e.target.closest('button, input')) return; // пробел на кнопке нажимает её
       if (e.repeat && !e.code.startsWith('Arrow')) return;
       e.preventDefault(); keys[e.code]();
@@ -177,7 +253,7 @@ window.createUI = function (app) {
 
   let lastTick = 0;
   return {
-    sceneChanged() { updateCaption(); showCaption(); if (infoOn) { if (!panel.classList.contains('on')) setInfo(true); else fillInfo(); } },
+    sceneChanged() { updateCaption(); if (menuOn) markCurrent(); showCaption(); if (infoOn) { if (!panel.classList.contains('on')) setInfo(true); else fillInfo(); } },
     tick(now) {
       if (now - lastTick < 200) return;
       lastTick = now; updateCaption();

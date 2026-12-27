@@ -57,17 +57,76 @@
   .choices button:hover { background: rgba(255, 255, 255, .1); }
   .choices small { display: block; font-size: 13px; color: var(--dim); }
 
+  #b-menu { position: fixed; left: 20px; top: 18px; padding: 10px 16px; border-radius: 10px; background: var(--glass); font-size: 14px; transition: opacity .4s; }
+  #b-menu:hover { background: rgba(40, 42, 52, .85); }
+  body.idle #b-menu, body.menu #b-menu { opacity: 0; pointer-events: none; }
+  #menu { position: fixed; left: 0; top: 0; bottom: 0; width: min(348px, 100vw); box-sizing: border-box; display: flex; flex-direction: column; background: var(--glass); backdrop-filter: blur(14px); transform: translateX(-100%); visibility: hidden; transition: transform .45s cubic-bezier(.2, .7, .2, 1), visibility 0s .45s; }
+  body.menu #menu { transform: none; visibility: visible; transition-delay: 0s; }
+  #dock { transition: left .45s cubic-bezier(.2, .7, .2, 1); }
+  body.menu #dock { left: min(348px, 100vw); }
+  body.menu #caption { opacity: 0; }
+  #menu header { display: flex; align-items: center; gap: 6px; padding: 16px 14px 12px 20px; }
+  #find { flex: 1; min-width: 0; box-sizing: border-box; padding: 8px 12px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, .1); color: inherit; font: inherit; }
+  #find:focus-visible { outline: 1px solid rgba(255, 255, 255, .45); outline-offset: 0; }
+  #find::placeholder { color: var(--dim); }
+  #find::-webkit-search-cancel-button { filter: grayscale(1) invert(1); }
+  #b-close { width: 36px; height: 36px; border-radius: 8px; font-size: 22px; line-height: 1; }
+  #b-close:hover, #b-setup:hover { background: rgba(255, 255, 255, .13); }
+  #scenes { flex: 1; min-height: 0; overflow: auto; padding: 0 20px 20px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .25) transparent; }
+  #scenes h2 { display: flex; justify-content: space-between; margin: 18px 0 8px; font-size: 14px; font-weight: 600; color: var(--dim); }
+  #scenes section:first-child h2 { margin-top: 4px; }
+  #scenes h2 span { font-weight: 400; font-variant-numeric: tabular-nums; }
+  .tiles { display: grid; align-items: start; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .tile { display: block; text-align: left; font-size: 13px; line-height: 1.35; color: var(--dim); content-visibility: auto; contain-intrinsic-size: auto 124px; }
+  .tile i { display: block; aspect-ratio: 16 / 9; margin: 2px 2px 5px; border-radius: 7px; overflow: hidden; background: rgba(255, 255, 255, .06); }
+  .tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .tile:hover, .tile[aria-current="true"] { color: #fff; }
+  .tile:hover i { box-shadow: 0 0 0 1px rgba(255, 255, 255, .6); }
+  .tile[aria-current="true"] i { box-shadow: 0 0 0 2px #fff; }
+  .tile:focus-visible { outline-offset: -1px; border-radius: 8px; }
+  #none { color: var(--dim); }
+  #menu footer { border-top: 1px solid var(--line); }
+  #b-setup { width: 100%; padding: 12px 20px; text-align: left; font-size: 14px; }
+  #setup { max-height: 52vh; overflow: auto; padding: 4px 20px 18px; font-size: 14px; }
+  #setup > div, #setup > label { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 36px; }
+  .pick { display: flex; gap: 2px; }
+  .pick button { padding: 3px 9px; border-radius: 6px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .pick button:hover { background: rgba(255, 255, 255, .13); }
+  .pick button[aria-pressed="true"] { background: #fff; color: #0a0b12; }
+  #setup input { accent-color: #fff; }
+  #setup h3 { margin: 10px 0 4px; font-size: 14px; font-weight: 400; }
+  #setup > #groups { display: grid; align-items: start; grid-template-columns: 1fr 1fr; gap: 2px 12px; color: var(--dim); font-size: 13px; }
+  #groups label { display: flex; gap: 7px; align-items: center; min-height: 28px; cursor: pointer; }
+
   #toast { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 48px); box-sizing: border-box; padding: 8px 16px; border-radius: 8px; background: var(--glass); opacity: 0; transition: opacity .3s; pointer-events: none; }
   #toast.on { opacity: 1; }
   #error { position: fixed; inset: 0; margin: auto; height: 3em; width: 80%; color: #ddd; text-align: center; font-size: 18px; }
   #error:empty { display: none; }
+  @media (max-width: 760px) { body.menu #dock { display: none; } }
   @media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); max-height: 55vh; } #caption { bottom: 76px; } }
-  @media (prefers-reduced-motion: reduce) { #panel, #bar, #caption { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { #panel, #bar, #caption, #menu, #dock, #b-menu { transition: none; } }
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
 <div id="caption"><div id="caption-name"></div><div id="caption-note"></div></div>
+
+<button id="b-menu" aria-expanded="false" aria-controls="menu" title="Клавиша /">Меню</button>
+<aside id="menu" aria-label="Меню" inert>
+  <header><input type="search" id="find" placeholder="Найти сцену" aria-label="Найти сцену" autocomplete="off" spellcheck="false"><button id="b-close" aria-label="Закрыть меню">×</button></header>
+  <div id="scenes"></div>
+  <footer>
+    <button id="b-setup" aria-expanded="false" aria-controls="setup">Настройки</button>
+    <div id="setup" hidden>
+      <div>Чёткость<span class="pick" data-key="scale"><button data-value="0.5">50 %</button><button data-value="0.75">75 %</button><button data-value="1">100 %</button></span></div>
+      <div>Кадров в секунду<span class="pick" data-key="fps"><button data-value="30">30</button><button data-value="60">60</button><button data-value="0">Все</button></span></div>
+      <div>Приближение<span class="pick" data-key="speed"><button data-value="0.5">×0,5</button><button data-value="1">×1</button><button data-value="2">×2</button></span></div>
+      <label>Повторять эту сцену<input type="checkbox" id="stay"></label>
+      <h3>Что показывать</h3>
+      <div id="groups"></div>
+    </div>
+  </footer>
+</aside>
 
 <div id="dock">
 <section id="favorites" class="sheet" aria-label="Избранное" hidden>
@@ -118,6 +177,7 @@
 <script src="src/scenes-physics.js"></script>
 <script src="src/scenes-cells.js"></script>
 <script src="src/scenes-automata.js"></script>
+<script src="src/scenes-rules.js"></script>
 <script src="src/scenes-worlds.js"></script>
 <script src="src/scenes-curves.js"></script>
 <script src="src/scenes-micro.js"></script>
