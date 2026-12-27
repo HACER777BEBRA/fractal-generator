@@ -161,6 +161,8 @@
     };
     s.link = (p) => { s.linked = p; for (const k in s.pinned) if (typeof p[k] === 'number') p[k] = s.pinned[k]; return p; };
     for (const k in s.pinned) apply(s, k, s.pinned[k]);
+    Object.assign(s, saved.look); // темп, вращение и цвет ровно такие, как были при сохранении
+    s.speed = saved.speed || 0; // своя скорость приближения; 0 — общая из настроек
     s.repaint = saved.palette !== undefined && saved.palette !== s.paletteIndex; // палитру выбрал человек
     if (saved.palette !== undefined) s.paletteIndex = saved.palette;
     s.palette = PALETTES[s.paletteIndex];
@@ -260,7 +262,7 @@
   let oldRate = 0, oldScale = 1; // прошлый кадр продолжает приближаться с той же скоростью
 
   // Выбранное в «Параметрах»; номер добавляется отдельно
-  const tuned = (s) => ({ knobs: { ...s.pinned }, ...(s.repaint ? { palette: s.paletteIndex } : {}) });
+  const tuned = (s) => ({ knobs: { ...s.pinned }, speed: s.speed, ...(s.repaint ? { palette: s.paletteIndex } : {}) });
   // Та же сцена с новыми числами строится рядом и сменяет текущую, когда готова
   let draft = null, draftAt = 0;
   function remake(number = scene.number, wait = 0) {
@@ -321,7 +323,7 @@
         if (s.sim.warm) for (let i = 0; i < s.sim.warm[0]; i++) s.sim.warm[1](i);
       }
       stepSim(s, live);
-    } else zoom.advance(s, live, cfg.speed, cfg.lock || cfg.hold);
+    } else zoom.advance(s, live, s.speed || cfg.speed, cfg.lock || cfg.hold);
 
     if (draft || draftAt) { workDraft(); return; }
     if (mixing < 0 && !upcoming) upcoming = chooseNext();
@@ -400,13 +402,19 @@
     setNumber(n) { remake(n >>> 0); },
     get number() { return draftAt || draft ? scene.wanted : scene.number; },
     resetKnobs() { scene.pinned = {}; scene.repaint = false; remake(app.number); },
-    faster(k) { cfg.speed = Math.min(5, Math.max(0.2, cfg.speed * k)); },
+    faster(k) { cfg.speed = Math.min(5, Math.max(0.2, (scene.speed || cfg.speed) * k)); scene.speed = 0; },
     // Описание показа, по которому его можно повторить
-    snapshot: () => ({
-      id: scene.f.id, number: scene.number, palette: scene.paletteIndex,
-      ...(Object.keys(scene.pinned).length ? { knobs: { ...scene.pinned } } : {}),
-      ...(scene.goal ? { goal: scene.goal, zoom: Math.max(0, scene.zoom - 0.5) } : {}),
-    }),
+    snapshot() {
+      const soon = draft || draftAt; // сцена перестраивается: цвет и место у новой будут свои
+      return {
+        id: scene.f.id, number: app.number,
+        ...(soon && !scene.repaint ? {} : { palette: scene.paletteIndex }),
+        ...(soon ? {} : { look: Object.fromEntries(COMMON.map((k) => [k, scene[k]])) }),
+        ...(scene.sim ? {} : { speed: scene.speed || cfg.speed }),
+        ...(Object.keys(scene.pinned).length ? { knobs: { ...scene.pinned } } : {}),
+        ...(scene.goal && !soon ? { goal: scene.goal, zoom: Math.max(0, scene.zoom - 0.5) } : {}),
+      };
+    },
     thumbnail(tw, th) {
       render(); // картинка холста доступна только сразу после отрисовки
       const c = Object.assign(document.createElement('canvas'), { width: tw, height: th });
@@ -417,6 +425,7 @@
     // Настройки из меню. fresh — следующую сцену надо выбрать заново
     configure(change, fresh) {
       Object.assign(cfg, change); due = 0;
+      if (change.speed) scene.speed = 0;
       if (!fresh) return;
       fillBags(); dispose(upcoming); upcoming = null;
     },

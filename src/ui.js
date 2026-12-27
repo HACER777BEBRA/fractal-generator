@@ -99,11 +99,13 @@ window.createUI = function (app) {
     sheet.hidden = false; button.setAttribute('aria-expanded', true); awake();
   }
 
+  // Та же сцена с другими настройками — отдельная запись
+  const sameAs = (x) => JSON.stringify([x.id, x.number, x.palette, Object.entries(x.knobs || {}).sort()]);
   function saveFavorite() {
     const item = { ...app.snapshot(), name: app.scene.f.name, image: app.thumbnail(256, 144), saved: Date.now() };
-    const list = [item, ...favorites.filter((x) => !(x.id === item.id && x.number === item.number))];
+    const list = [item, ...favorites.filter((x) => sameAs(x) !== sameAs(item))];
     if (!store.set('favorites', list)) { say('Не получилось сохранить: память браузера заполнена'); return; }
-    favorites = list; say(`В избранном: ${item.name}`);
+    favorites = list; say(`Сохранено со всеми настройками: ${item.name}`);
     if (onlyFavorites) app.playFavorites(favorites);
     if (!$('favorites').hidden) fillFavorites();
   }
@@ -114,7 +116,7 @@ window.createUI = function (app) {
     $('fav-grid').replaceChildren(...favorites.map((x) => {
       const card = el('div', '', 'card'), open = el('button', '', 'open'), img = el('img'), drop = el('button', '×', 'drop');
       img.src = x.image; img.alt = '';
-      open.append(img, el('span', x.name));
+      open.append(img, el('span', x.name), el('small', `сид ${x.number}${x.knobs ? ', свои настройки' : ''}`));
       open.onclick = () => { closeSheets(); app.open(x); };
       drop.title = 'Удалить из избранного'; drop.setAttribute('aria-label', `Удалить из избранного: ${x.name}`);
       drop.onclick = () => {
