@@ -186,11 +186,14 @@ window.createZoom = function (E) {
     s.prev = view;
   }
 
-  function advance(s, dt, speed) {
+  // stay — сцену не сменят: дойдя до края, плавно возвращаемся и приближаемся снова
+  function advance(s, dt, speed, stay) {
     s.turn += s.spin * dt;
-    const ramp = Math.min(1, s.age / 5); // сначала даём рассмотреть фрактал целиком
-    s.velocity = s.zoom >= s.depth ? 0 : s.rate * speed * ramp * ramp * (3 - 2 * ramp);
-    s.zoom = Math.min(s.depth, s.zoom + s.velocity * dt);
+    if (stay && (s.way > 0 ? s.zoom >= s.depth - 0.01 : s.zoom <= 0.01)) { s.done = true; s.way = -s.way; s.from = s.age + 2; }
+    const left = s.way > 0 ? s.depth - s.zoom : s.zoom, brake = stay ? Math.min(1, left + 0.02) : 1;
+    const ramp = Math.min(1, Math.max(0, s.age - s.from) / 5); // сначала даём рассмотреть фрактал целиком
+    s.velocity = left <= 0 ? 0 : s.way * brake * s.rate * speed * ramp * ramp * (3 - 2 * ramp);
+    s.zoom = Math.max(0, Math.min(s.depth, s.zoom + s.velocity * dt));
   }
 
   return {

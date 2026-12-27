@@ -46,6 +46,7 @@
     },
     tick(p, t) { // погода меняется — меняется и форма лучей
       p.uNow = p.uGain * (1 + 0.95 * Math.sin(t * (0.5 + 0.5 * p.turn[0]) + p.turn[1] * 6.28)) + 0.0001;
+      if (t > 50) p.rate = 1e-9; // выросла: дальше просветы зарастут и останется сплошной круг
     },
     init: 'uniform float uWet; void main(){ vec2 p = floor(gl_FragCoord.xy); bool c = p == floor(uRes*.5); outColor = vec4(c ? 1. : uWet, c ? 1. : 0., c ? .001 : 0., 0.); }',
     step: HEX + `uniform float uWet, uNow;

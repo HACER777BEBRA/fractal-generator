@@ -270,9 +270,13 @@ window.createUI = function (app) {
   function fullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); }
   function pause() { app.togglePause(); $('b-pause').textContent = app.paused ? 'Продолжить' : 'Пауза'; }
   function next() { if (app.paused) pause(); app.next(); }
+  function lock() { // сцена не сменится сама, вручную — можно
+    app.configure({ lock: !app.cfg.lock }); $('b-lock').setAttribute('aria-pressed', app.cfg.lock);
+    say(app.cfg.lock ? 'Сцена не сменится сама' : 'Сцены снова сменяются');
+  }
   const actions = {
     'b-info': () => setInfo(!infoOn), 'b-save': saveFavorite, 'b-list': () => toggleSheet('favorites'), 'b-tune': () => toggleSheet('tune'), 'b-music': () => toggleSheet('music'),
-    'b-pause': pause, 'b-next': next, 'b-full': fullscreen,
+    'b-pause': pause, 'b-lock': lock, 'b-next': next, 'b-full': fullscreen,
   };
   for (const id in actions) $(id).onclick = (e) => { actions[id](); if (e.detail) e.currentTarget.blur(); }; // чтобы пробел не нажимал кнопку повторно
 
@@ -288,7 +292,7 @@ window.createUI = function (app) {
     app.canvas.addEventListener('click', () => { closeSheets(); if (menuOn) setMenu(false); });
     app.canvas.addEventListener('dblclick', fullscreen);
     const keys = {
-      Space: next, ArrowRight: next, KeyI: actions['b-info'], KeyS: saveFavorite, KeyL: actions['b-list'], KeyM: actions['b-music'], KeyG: actions['b-tune'], KeyP: pause, KeyF: fullscreen,
+      Space: next, ArrowRight: next, KeyI: actions['b-info'], KeyS: saveFavorite, KeyL: actions['b-list'], KeyM: actions['b-music'], KeyG: actions['b-tune'], KeyP: pause, KeyK: lock, KeyF: fullscreen,
       KeyC: () => app.nextPalette(), ArrowUp: () => app.faster(1.25), ArrowDown: () => app.faster(0.8), Escape: () => { closeSheets(); if (menuOn) setMenu(false); }, Slash: () => setMenu(!menuOn),
     };
     addEventListener('keydown', (e) => {

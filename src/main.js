@@ -16,6 +16,7 @@
     groups: params.get('show') ? params.get('show').split(',') : null, // какие группы показывать
     wallpaper: params.get('wallpaper') === '1', // без подписи, курсора и клавиш
     stay: false,                           // повторять текущую сцену с новыми числами
+    lock: false,                           // кнопка «Не менять»: сцена идёт, пока её не сменят вручную
     hold: false,                           // не уходить со сцены, пока открыты «Параметры»
   };
   try { // выбранное в меню; то, что задано в адресе, важнее
@@ -143,7 +144,7 @@
     const number = saved.number === undefined ? Math.floor(Math.random() * 2 ** 32) : saved.number;
     const rand = random(number);
     const s = {
-      f, number, rand, zoom: 0, depth: 0, age: 0, debt: 0, velocity: 0, prev: null,
+      f, number, rand, zoom: 0, depth: 0, age: 0, way: 1, from: 0, debt: 0, velocity: 0, prev: null,
       paletteIndex: Math.floor(rand() * PALETTES.length),
       phase: rand(), seed: [rand() * 60 + 5, rand() * 60 + 5],
       density: 0.2 + rand() * 0.12, quality: 1,
@@ -320,7 +321,7 @@
         if (s.sim.warm) for (let i = 0; i < s.sim.warm[0]; i++) s.sim.warm[1](i);
       }
       stepSim(s, live);
-    } else zoom.advance(s, live, cfg.speed);
+    } else zoom.advance(s, live, cfg.speed, cfg.lock || cfg.hold);
 
     if (draft || draftAt) { workDraft(); return; }
     if (mixing < 0 && !upcoming) upcoming = chooseNext();
@@ -328,7 +329,8 @@
       upcoming.task = null;
       if (upcoming.failed && !only && !favoriteBag) { dispose(upcoming); upcoming = null; }
     }
-    if (!cfg.hold && (s.sim ? s.age > s.f.duration : s.zoom >= s.depth)) next();
+    if (s.sim ? s.age > s.f.duration : s.zoom >= s.depth) s.done = true;
+    if (s.done && !cfg.hold && !cfg.lock) next();
   }
 
   // ---------- Кадр ----------
