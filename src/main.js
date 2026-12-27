@@ -37,6 +37,8 @@
     fractal: { name: 'Фрактал', weight: 3 },
     physics: { name: 'Космос и физика', weight: 2 },
     space: { name: 'Объёмный мир', weight: 2 },
+    micro: { name: 'Микромир', weight: 2 },
+    city: { name: 'Архитектура', weight: 2 },
     noise: { name: 'Случайный шум', weight: 1 },
     flow: { name: 'Поток частиц', weight: 2 },
     life: { name: 'Самоорганизация', weight: 3 },
