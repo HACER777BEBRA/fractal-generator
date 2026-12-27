@@ -1,0 +1,115 @@
+// Обёртка над WebGL 2: программы, текстуры, проходы. Ничего не знает о сценах.
+window.createEngine = function (canvas) {
+  'use strict';
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false });
+  if (!gl || !gl.getExtension('EXT_color_buffer_float')) return null;
+  const floatLinear = gl.getExtension('OES_texture_float_linear');
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
+  gl.bindVertexArray(gl.createVertexArray());
+
+  // ---------- Программы ----------
+  const programs = new Map(); // исходник -> программа; одинаковые шейдеры общие
+  function program(frag, vert = SHADERS.VERT) {
+    const key = frag + vert;
+    if (programs.has(key)) return programs.get(key);
+    const prog = gl.createProgram();
+    const shaders = [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]].map(([type, src]) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(prog, s);
+      return s;
+    });
+    gl.linkProgram(prog);
+    const p = { prog, shaders, u: null };
+    programs.set(key, p);
+    return p;
+  }
+  // Собралась ли программа в фоне (спрашивать об этом иначе — значит остановить кадр)
+  const ready = (p) => !!p.u || !parallel || gl.getProgramParameter(p.prog, parallel.COMPLETION_STATUS_KHR);
+  function finish(p) {
+    if (p.u) return p;
+    if (!gl.getProgramParameter(p.prog, gl.LINK_STATUS))
+      throw new Error(p.shaders.map((s) => gl.getShaderInfoLog(s)).join('\n') + gl.getProgramInfoLog(p.prog));
+    p.u = {};
+    for (let i = gl.getProgramParameter(p.prog, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
+      const name = gl.getActiveUniform(p.prog, i).name.replace('[0]', '');
+      p.u[name] = gl.getUniformLocation(p.prog, name);
+    }
+    return p;
+  }
+
+  // ---------- Текстуры ----------
+  // o: full — 32 бита вместо 16, linear — сглаживание для full, mips, repeat
+  function target(w, h, o = {}) {
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, o.mips ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, o.full ? gl.RGBA32F : gl.RGBA16F, w, h);
+    const filter = o.full && !(o.linear && floatLinear) ? gl.NEAREST : gl.LINEAR;
+    const wrap = o.repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, o.mips ? gl.LINEAR_MIPMAP_LINEAR : filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return { tex, fb, w, h };
+  }
+  // Готовые числа из JS: Float32Array длиной w*h*4
+  function data(w, h, array) {
+    const t = target(w, h, { full: true });
+    gl.bindTexture(gl.TEXTURE_2D, t.tex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.FLOAT, array);
+    return t;
+  }
+  const free = (t) => { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); };
+  function clear(t, c = [0, 0, 0, 0]) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.clearBufferfv(gl.COLOR, 0, c); }
+  function mips(t) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.generateMipmap(gl.TEXTURE_2D); }
+
+  // ---------- Проходы ----------
+  function pass(p, dst, w, h) {
+    gl.useProgram(p.prog);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst);
+    gl.viewport(0, 0, w, h);
+    if (p.u.uRes) gl.uniform2f(p.u.uRes, w, h);
+  }
+  function bind(p, name, unit, tex) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform1i(p.u[name], unit);
+  }
+  const draw = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // Число, массив из 2–4 чисел или { mat2 | mat3 | vec3 | vec4 | float: [...] }
+  function setUniform(p, name, v) {
+    const loc = p.u[name];
+    if (!loc) return;
+    if (typeof v === 'number') gl.uniform1f(loc, v);
+    else if (v.mat2) gl.uniformMatrix2fv(loc, false, v.mat2);
+    else if (v.mat3) gl.uniformMatrix3fv(loc, false, v.mat3);
+    else if (v.vec3) gl.uniform3fv(loc, v.vec3);
+    else if (v.vec4) gl.uniform4fv(loc, v.vec4);
+    else if (v.float) gl.uniform1fv(loc, v.float);
+    else gl[`uniform${v.length}fv`](loc, v);
+  }
+  // Полный проход. o.blend: add | over | fade; o.points / o.tris — число вершин
+  function run(p, dst, uniforms = {}, textures = {}, o = {}) {
+    finish(p);
+    pass(p, dst ? dst.fb : null, dst ? dst.w : canvas.width, dst ? dst.h : canvas.height);
+    for (const k in uniforms) setUniform(p, k, uniforms[k]);
+    let unit = 0;
+    for (const k in textures) if (p.u[k]) bind(p, k, unit++, textures[k].tex);
+    if (o.blend) {
+      gl.enable(gl.BLEND);
+      if (o.blend === 'add') gl.blendFunc(gl.ONE, gl.ONE);
+      else if (o.blend === 'over') gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      else { gl.blendColor(o.keep, o.keep, o.keep, o.keep); gl.blendFunc(gl.ZERO, gl.CONSTANT_COLOR); }
+    }
+    if (o.points) gl.drawArrays(gl.POINTS, 0, o.points);
+    else if (o.tris) gl.drawArrays(gl.TRIANGLES, 0, o.tris);
+    else draw();
+    if (o.blend) gl.disable(gl.BLEND);
+  }
+
+  return { gl, program, ready, finish, target, data, free, clear, mips, pass, bind, draw, run };
+};

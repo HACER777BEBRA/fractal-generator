@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Генератор фракталов</title>
+<style>
+  :root { --glass: rgba(9, 10, 16, .78); --line: rgba(255, 255, 255, .13); --dim: rgba(255, 255, 255, .7); color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; overflow: hidden; font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  body.idle { cursor: none; }
+  [hidden] { display: none !important; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  ul { margin: 0; padding: 0; list-style: none; }
+
+  #caption { position: fixed; left: 28px; bottom: 24px; pointer-events: none; opacity: 0; transition: opacity 1.2s; text-shadow: 0 1px 3px #000, 0 0 18px #000; }
+  #caption.on { opacity: .95; }
+  #caption-name { font-size: 20px; line-height: 1.35; }
+  #caption-note { font-size: 14px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  body.info #caption { opacity: 0; }
+
+  #dock { position: fixed; left: 0; right: 0; bottom: 0; max-height: calc(100vh - 20px); display: flex; flex-direction: column; pointer-events: none; }
+  #dock > * { pointer-events: auto; }
+  #bar, #panel { flex: none; }
+  #bar { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin: 0 20px 18px; padding: 4px; border-radius: 10px; background: var(--glass); transition: opacity .4s; }
+  body.idle #bar { opacity: 0; pointer-events: none; }
+  #bar button { padding: 6px 12px; border-radius: 7px; font-size: 14px; }
+  #bar button:hover { background: rgba(255, 255, 255, .13); }
+  #bar button[aria-pressed="true"], #bar button[aria-expanded="true"] { background: #fff; color: #0a0b12; }
+
+  #panel { display: grid; grid-template-rows: 0fr; background: var(--glass); backdrop-filter: blur(14px); transition: grid-template-rows .45s cubic-bezier(.2, .7, .2, 1); }
+  #panel.on { grid-template-rows: 1fr; }
+  #panel > div { overflow: hidden; min-height: 0; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.35fr) minmax(0, 1fr); gap: 14px 44px; padding: 20px 28px 24px; max-height: 46vh; overflow: auto; box-sizing: border-box; }
+  #info-name { margin: 0; font-size: 23px; line-height: 1.25; font-weight: 600; text-wrap: balance; }
+  #info-group { color: var(--dim); font-size: 14px; margin-bottom: 8px; }
+  #info-text { margin: 0; max-width: 62ch; }
+  #info-rule { margin-top: 8px; font-family: "Cambria Math", Cambria, Georgia, serif; font-size: 17px; overflow-wrap: anywhere; }
+  .cols h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--dim); }
+  .cols li + li { margin-top: 7px; }
+  #info-live { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+  .sheet { align-self: flex-end; margin: 0 20px 10px; width: min(560px, calc(100vw - 40px)); box-sizing: border-box; min-height: 0; flex: 0 1 auto; overflow: auto; padding: 18px 20px 20px; border-radius: 12px; background: rgba(9, 10, 16, .92); border: 1px solid var(--line); }
+  .sheet h2 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+  .sheet p { margin: 0 0 12px; color: var(--dim); }
+  .sheet label { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; cursor: pointer; }
+  #fav-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 12px; }
+  .card { position: relative; }
+  .card .open { display: block; width: 100%; text-align: left; font-size: 14px; line-height: 1.35; }
+  .card img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 7px; margin-bottom: 5px; }
+  .card .open:hover img { outline: 2px solid #fff; }
+  .card .drop { position: absolute; top: 5px; right: 5px; width: 26px; height: 26px; border-radius: 6px; background: rgba(0, 0, 0, .7); font-size: 17px; line-height: 1; opacity: 0; }
+  .card:hover .drop, .card:focus-within .drop { opacity: 1; }
+  .choices { display: grid; gap: 8px; }
+  .choices button { text-align: left; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--line); }
+  .choices button:hover { background: rgba(255, 255, 255, .1); }
+  .choices small { display: block; font-size: 13px; color: var(--dim); }
+
+  #toast { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 48px); box-sizing: border-box; padding: 8px 16px; border-radius: 8px; background: var(--glass); opacity: 0; transition: opacity .3s; pointer-events: none; }
+  #toast.on { opacity: 1; }
+  #error { position: fixed; inset: 0; margin: auto; height: 3em; width: 80%; color: #ddd; text-align: center; font-size: 18px; }
+  #error:empty { display: none; }
+  @media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); max-height: 55vh; } #caption { bottom: 76px; } }
+  @media (prefers-reduced-motion: reduce) { #panel, #bar, #caption { transition: none; } }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="caption"><div id="caption-name"></div><div id="caption-note"></div></div>
+
+<div id="dock">
+<section id="favorites" class="sheet" aria-label="Избранное" hidden>
+  <h2>Избранное</h2>
+  <p id="fav-empty">Пока пусто. Нажмите «Сохранить», когда картинка понравится: запомнятся место, цвета и форма.</p>
+  <label id="fav-only-row"><input type="checkbox" id="fav-only"> Показывать только избранное</label>
+  <div id="fav-grid"></div>
+</section>
+
+<section id="music" class="sheet" aria-label="Музыка" hidden>
+  <h2>Реакция на музыку</h2>
+  <p id="music-state"></p>
+  <div class="choices">
+    <button id="m-file">Открыть файл<small>Песня заиграет здесь. Файл можно и просто перетащить в окно.</small></button>
+    <button id="m-system">Звук компьютера<small>Выберите «Весь экран» и включите «Поделиться звуком».</small></button>
+    <button id="m-mic">Микрофон<small>Слышит то, что играет в комнате.</small></button>
+    <button id="m-stop">Выключить</button>
+  </div>
+  <input type="file" id="m-input" accept="audio/*,video/*" hidden>
+</section>
+  <div id="bar">
+    <button id="b-info" aria-pressed="false" title="Клавиша I">Что это?</button>
+    <button id="b-save" title="Клавиша S">Сохранить</button>
+    <button id="b-list" aria-expanded="false" title="Клавиша L">Избранное</button>
+    <button id="b-music" aria-expanded="false" title="Клавиша M">Музыка</button>
+    <button id="b-pause" title="Клавиша P">Пауза</button>
+    <button id="b-next" title="Пробел">Дальше</button>
+    <button id="b-full" title="Клавиша F">Во весь экран</button>
+  </div>
+  <section id="panel" aria-label="О картинке" inert><div><div class="cols">
+    <div><h1 id="info-name"></h1><div id="info-group"></div><p id="info-text"></p><div id="info-rule"></div></div>
+    <div><h2>Интересное</h2><ul id="info-facts"></ul></div>
+    <div id="now"><h2>Сейчас на экране</h2><ul id="info-live"></ul></div>
+  </div></div></section>
+</div>
+
+<div id="toast" role="status"></div>
+<div id="error"></div>
+<script src="src/fractals.js"></script>
+<script src="src/shaders.js"></script>
+<script src="src/kit.js"></script>
+<script src="src/scenes-noise.js"></script>
+<script src="src/scenes-flow.js"></script>
+<script src="src/scenes-life.js"></script>
+<script src="src/scenes-space.js"></script>
+<script src="src/scenes-wave.js"></script>
+<script src="src/scenes-geometry.js"></script>
+<script src="src/info.js"></script>
+<script src="src/engine.js"></script>
+<script src="src/zoom.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/ui.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>

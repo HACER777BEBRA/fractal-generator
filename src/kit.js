@@ -1,0 +1,98 @@
+// Общие детали для сцен шума, потоков и самоорганизации.
+//
+// Сцена: { id, name, group, duration, programs, create(ctx, s) }
+//   programs — { имя: [фрагментный, вершинный?] }, компилируются заранее
+//   create() возвращает { step(t)?, draw(out), warm: [число шагов, шаг(i)]?, facts()? }
+//     warm — разгон до показа, facts() — строки «сейчас на экране» для панели
+//   ресурсы из ctx.target() и ctx.data() освобождает main.js
+//   s.rand() — случайные числа показа (не Math.random: иначе избранное не повторится)
+(function () {
+  'use strict';
+
+  const HEAD = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform vec2 uRes; uniform float uTime, uPhase, uFrame, uBass, uTreble; uniform vec2 uSeed; uniform vec3 uPal[6];
+vec3 palette(float t){
+  t = fract(t)*6.; int i = int(t); float f = t - float(i); f = f*f*(3. - 2.*f);
+  return mix(uPal[i % 6], uPal[(i + 1) % 6], f);
+}
+// Цвет палитры без тёмных провалов — для всего, что светится
+vec3 bright(float t){ vec3 c = palette(t) + .03; return c / max(max(c.r, max(c.g, c.b)), .3); }
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+`;
+  const FRAG = HEAD + `out vec4 outColor;
+#define UV ((gl_FragCoord.xy - .5*uRes)/uRes.y)
+`;
+
+  // Генератор случайных чисел на пиксель и кадр
+  const RANDOM = `
+uint st;
+float rnd(){ st = st*747796405u + 2891336453u; uint w = ((st >> ((st >> 28u) + 4u)) ^ st)*277803737u;
+  return float((w >> 22u) ^ w)/4294967296.; }
+void seedRandom(){ uvec2 p = uvec2(gl_FragCoord.xy); st = p.x*1973u + p.y*9277u + uint(uFrame)*26699u; rnd(); st ^= p.y*7919u; rnd(); }
+vec2 disc(){ float a = rnd()*6.2831853, r = sqrt(rnd()); return r*vec2(cos(a), sin(a)); }
+`;
+
+  const NOISE = `
+uvec3 pcg(uvec3 v){ v = v*1664525u + 1013904223u; v.x += v.y*v.z; v.y += v.z*v.x; v.z += v.x*v.y;
+  v ^= v >> 16u; v.x += v.y*v.z; v.y += v.z*v.x; v.z += v.x*v.y; return v; }
+vec3 hash3(vec3 p){ return vec3(pcg(uvec3(ivec3(p) + 65536)))/4294967295.; }
+float corner(vec3 i, vec3 f, vec3 o){ return dot(hash3(i + o)*2. - 1., f - o); }
+float noise(vec3 p){
+  vec3 i = floor(p), f = p - i, u = f*f*f*(f*(f*6. - 15.) + 10.); vec2 e = vec2(0,1);
+  return mix(mix(mix(corner(i,f,e.xxx), corner(i,f,e.yxx), u.x), mix(corner(i,f,e.xyx), corner(i,f,e.yyx), u.x), u.y),
+             mix(mix(corner(i,f,e.xxy), corner(i,f,e.yxy), u.x), mix(corner(i,f,e.xyy), corner(i,f,e.yyy), u.x), u.y), u.z);
+}
+float fbm(vec2 p, float z, int oct){
+  float s = 0., a = .5;
+  for (int i = 0; i < oct; i++) { s += a*noise(vec3(p, z)); p = rot(.62)*p*2.03 + 17.3; z += 5.1; a *= .5; }
+  return s;
+}
+`;
+
+  // Рельеф и свечение. Вход: x — высота, y — цвет, z — яркость, w — собственный свет
+  const LIT = FRAG + `
+uniform sampler2D uG; uniform float uRelief;
+vec4 G(ivec2 p){ return texelFetch(uG, clamp(p, ivec2(0), ivec2(uRes) - 1), 0); }
+void main(){
+  ivec2 p = ivec2(gl_FragCoord.xy); vec4 g = G(p);
+  vec2 s = vec2(G(p + ivec2(1,0)).x - G(p - ivec2(1,0)).x, G(p + ivec2(0,1)).x - G(p - ivec2(0,1)).x)*.5*uRes.y*uRelief;
+  s /= 1. + .4*length(s);
+  vec3 N = normalize(vec3(-s, 1.)), L = normalize(vec3(cos(uTime*.13 + 2.2), sin(uTime*.13 + 2.2), .85));
+  vec3 c = palette(g.y)*g.z*(.15 + .85*max(dot(N, L), 0.));
+  c += vec3(1., .95, .88)*pow(max(dot(N, normalize(L + vec3(0,0,1))), 0.), 40.)*min(max(c.r, max(c.g, c.b))*.5, .2);
+  c += bright(g.y + .12)*g.w;
+  outColor = vec4(min(max(c, 0.), 6.), 1.);
+}`;
+
+  // Плотность точек -> свет. Яркость нормируется по средней плотности кадра.
+  const TONE = FRAG + `
+uniform sampler2D uTex; uniform float uGain, uGamma, uBright;
+void main(){
+  vec2 q = gl_FragCoord.xy/uRes;
+  float avg = max(textureLod(uTex, vec2(.5), 14.).a, 1e-6);
+  vec4 a = textureLod(uTex, q, 0.), b = textureLod(uTex, q, 1.5);
+  a = mix(b, a, smoothstep(0., 2., b.a/avg)*.7 + .3); // редкие точки слегка размываем
+  float v = log(1. + a.a/avg*uGain)/log(1. + 40.*uGain);
+  outColor = vec4(min(a.rgb/max(a.a, 1e-6)*pow(v, uGamma)*uBright, vec3(6.)), 1.);
+}`;
+
+  const FADE = FRAG + 'void main(){ outColor = vec4(0); }';
+
+  // Плавное увеличение маленькой сетки до экрана (B-сплайн)
+  const BICUBIC = `
+vec4 bicubic(sampler2D t, vec2 q){
+  vec2 sz = vec2(textureSize(t, 0)), p = q*sz - .5, i = floor(p), f = p - i;
+  vec2 w0 = (1.-f)*(1.-f)*(1.-f)/6., w1 = (4. - 6.*f*f + 3.*f*f*f)/6., w3 = f*f*f/6., w2 = 1. - w0 - w1 - w3;
+  vec2 a = w0 + w1, b = w2 + w3, x0 = (i - .5 + w1/a)/sz, x1 = (i + 1.5 + w3/b)/sz;
+  return (texture(t, x0)*a.x + texture(t, vec2(x1.x, x0.y))*b.x)*a.y
+       + (texture(t, vec2(x0.x, x1.y))*a.x + texture(t, x1)*b.x)*b.y;
+}
+`;
+
+  // Чётное обновление состояния: читаем a, пишем b, меняем местами
+  const swap = (make) => { const p = { a: make(), b: make() }; p.flip = () => { [p.a, p.b] = [p.b, p.a]; }; return p; };
+
+  window.KIT = { HEAD, FRAG, RANDOM, NOISE, LIT, TONE, FADE, BICUBIC, swap };
+  window.SCENES = [];
+})();
