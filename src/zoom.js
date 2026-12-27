@@ -55,7 +55,7 @@ window.createZoom = function (E) {
   }
 
   // center — опорная точка, view = { size, angle, off: [x, y] } относительно неё
-  function drawFractal(s, dst, w, h, center, view, jx, jy) {
+  function drawFractal(s, dst, w, h, center, view, jx, jy) { // w, h — сколько точек считать
     const { f } = s, p = E.finish(programOf(f));
     pass(p, dst, w, h);
     const c = Math.cos(view.angle) * view.size, n = Math.sin(view.angle) * view.size;
@@ -159,10 +159,14 @@ window.createZoom = function (E) {
 
   function render(s, { cur, hist, g, frame, time }) {
     const { w, h } = cur, view = viewOf(s);
-    const ji = (frame % 16) + 1;
-    drawFractal(s, g.fb, w, h, s.goal.center, view, halton(ji, 2) - 0.5, halton(ji, 3) - 0.5);
+    const ji = (frame % 16) + 1, jx = halton(ji, 2) - 0.5, jy = halton(ji, 3) - 0.5;
+    // Тяжёлой формуле даём меньше точек, каждый кадр в новых местах
+    const gw = Math.round(w * s.quality), gh = Math.round(h * s.quality);
+    drawFractal(s, g.fb, gw, gh, s.goal.center, view, jx, jy);
     pass(shade, cur.fb, w, h);
     bind(shade, 'uG', 0, g.tex); bind(shade, 'uHist', 1, hist.tex);
+    gl.uniform2f(shade.u.uGRes, gw, gh);
+    gl.uniform2f(shade.u.uJitter, jx, jy);
     gl.uniform3fv(shade.u.uPal, s.palette);
     gl.uniform1f(shade.u.uTime, time);
     gl.uniform1f(shade.u.uPhase, s.phase);

@@ -111,5 +111,24 @@ window.createEngine = function (canvas) {
     if (o.blend) gl.disable(gl.BLEND);
   }
 
-  return { gl, program, ready, finish, target, data, free, clear, mips, pass, bind, draw, run };
+  // ---------- Время работы видеокарты ----------
+  const clock = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  const queries = [], spare = [];
+  let timing = false;
+  const timer = clock && {
+    begin() {
+      if (queries.length > 5) return; // видеокарта отстала, лишнего не спрашиваем
+      const q = spare.pop() || gl.createQuery();
+      gl.beginQuery(clock.TIME_ELAPSED_EXT, q); queries.push(q); timing = true;
+    },
+    end() { if (timing) gl.endQuery(clock.TIME_ELAPSED_EXT); timing = false; },
+    // Миллисекунды одного из прошлых кадров или null, если ответа ещё нет
+    read() {
+      if (!queries.length || !gl.getQueryParameter(queries[0], gl.QUERY_RESULT_AVAILABLE)) return null;
+      const q = queries.shift(); spare.push(q);
+      return gl.getParameter(clock.GPU_DISJOINT_EXT) ? null : gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6;
+    },
+  };
+
+  return { gl, timer, program, ready, finish, target, data, free, clear, mips, pass, bind, draw, run };
 };

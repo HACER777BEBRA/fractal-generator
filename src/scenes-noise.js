@@ -1,7 +1,7 @@
 // Шум: картинка целиком считается формулой в каждой точке.
 (function () {
   'use strict';
-  const { FRAG, NOISE, LIT } = KIT;
+  const { FRAG, NOISE, LIT, BICUBIC } = KIT;
 
   // Формула пишет высоту и цвет, общий проход LIT добавляет рельеф
   const relief = (id, name, amount, body) => SCENES.push({
@@ -68,27 +68,45 @@
                       .9*exp(-a.y*34.) + .12*vein + .55*pulse*exp(-a.x*a.x*26.));
     }`);
 
-  direct('nebula', 'Полёт сквозь туманность', `
+  // Туманность: облака размытые, их считаем в половинном разрешении, звёзды — в полном
+  const LAYERS = (body, end) => `
+    void main(){
+      vec2 uv = rot(uTime*.012)*UV; vec3 col = vec3(0); float veil = 0., sum = 0.;
+      for (int i = 0; i < 5; i++) { // слои непрерывно растут и сменяют друг друга
+        float k = fract((float(i) + uTime*.09)/5.), id = float(i) + 5.*floor((float(i) + uTime*.09)/5.);
+        float w = sin(3.14159*k); w *= w; float scale = exp2(3.2*(1. - k)) *.55;
+        vec2 p = uv*scale + uSeed + hash3(vec3(id, 1., 2.)).xy*40.;
+        ${body}
+      }
+      ${end}
+    }`;
+  SCENES.push({
+    id: 'nebula', name: 'Полёт сквозь туманность', group: 'noise', duration: 45,
+    programs: {
+      gas: [FRAG + NOISE + LAYERS(`
+        vec2 q = vec2(fbm(p, .0, 3), fbm(p + 7.7, 0., 3));
+        float d = fbm(p + 1.8*q, uTime*.01, 6), dust = fbm(p*1.7 - 1.5*q + 3., 4., 5);
+        float gas = pow(clamp(d*1.5 + .42, 0., 1.), 2.6);
+        col += w*gas*(palette(uPhase + .5*d + q.x*.9 + .07*id) + .25*bright(uPhase + q.y*.6))*.8*exp(-4.*max(dust, 0.));
+        veil += w*w*(1. - .7*smoothstep(0., .4, dust)); sum += w*w;`,
+      'outColor = vec4(col, veil/sum); // a — сколько света звёзд проходит сквозь пыль')],
+      stars: [FRAG + NOISE + BICUBIC + 'uniform sampler2D uGas;\n' + `
     vec3 stars(vec2 p, float dens){
       vec2 i = floor(p), f = p - i; vec3 h = hash3(vec3(i, 31.));
       if (h.z > dens) return vec3(0);
       float d = length(f - .2 - .6*h.xy), m = h.z/dens;
       return mix(vec3(.6,.75,1.), vec3(1.,.8,.6), h.x)*(exp(-d*d*900.)*2.5 + exp(-d*22.)*.22)*(1. - m*.85);
-    }
-    void main(){
-      vec2 uv = rot(uTime*.012)*UV; vec3 col = vec3(0);
-      for (int i = 0; i < 5; i++) { // слои непрерывно растут и сменяют друг друга
-        float k = fract((float(i) + uTime*.09)/5.), id = float(i) + 5.*floor((float(i) + uTime*.09)/5.);
-        float w = sin(3.14159*k); w *= w; float scale = exp2(3.2*(1. - k)) *.55;
-        vec2 p = uv*scale + uSeed + hash3(vec3(id, 1., 2.)).xy*40.;
-        vec2 q = vec2(fbm(p, .0, 3), fbm(p + 7.7, 0., 3));
-        float d = fbm(p + 1.8*q, uTime*.01, 6), dust = fbm(p*1.7 - 1.5*q + 3., 4., 5);
-        float gas = pow(clamp(d*1.5 + .42, 0., 1.), 2.6);
-        col += w*gas*(palette(uPhase + .5*d + q.x*.9 + .07*id) + .25*bright(uPhase + q.y*.6))*.8*exp(-4.*max(dust, 0.));
-        col += w*(stars(p*9., .16) + stars(p*21. + 5., .12)*.6)*(1. - .7*smoothstep(0., .4, dust));
-      }
-      outColor = vec4(col, 1.);
-    }`);
+    }` + LAYERS('col += w*(stars(p*9., .16) + stars(p*21. + 5., .12)*.6);',
+      'vec4 g = bicubic(uGas, gl_FragCoord.xy/uRes); outColor = vec4(g.rgb + col*g.a, 1.);')],
+    },
+    create(ctx, s) {
+      const gas = ctx.target(Math.ceil(ctx.w / 2), Math.ceil(ctx.h / 2));
+      return { draw(out) {
+        ctx.run('gas', gas, { uSeed: s.seed });
+        ctx.run('stars', out.color, { uSeed: s.seed }, { uGas: gas });
+      } };
+    },
+  });
 
   direct('aurora', 'Северное сияние', `
     float ridge(float x, float s){ return .11*noise(vec3(x*2.2, s, 1.)) + .05*noise(vec3(x*6., s, 2.)) + .015*noise(vec3(x*22., s, 3.)); }

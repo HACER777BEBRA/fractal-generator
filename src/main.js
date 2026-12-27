@@ -62,22 +62,59 @@
 
   // ---------- Буферы кадра ----------
   let buffers = null;
-  let autoScale = 1; // снижается сам, если видеокарта не успевает
   function ensureBuffers() {
-    const k = (window.devicePixelRatio || 1) * cfg.scale * autoScale;
+    const k = (window.devicePixelRatio || 1) * cfg.scale;
     const w = Math.max(16, Math.round(innerWidth * k)), h = Math.max(16, Math.round(innerHeight * k));
     if (buffers && buffers.w === w && buffers.h === h) return;
-    if (buffers) [buffers.g, buffers.comp, buffers.old, ...buffers.color, ...buffers.bloom].forEach(E.free);
+    if (buffers) [buffers.comp, buffers.old, ...buffers.bloom, ...inner()].forEach(E.free);
     canvas.width = w; canvas.height = h;
     const bloom = [];
     for (let i = 1; i <= 6 && Math.min(w, h) >> i > 4; i++) bloom.push(E.target(w >> i, h >> i));
     buffers = {
-      w, h, g: E.target(w, h, { full: true }), color: [E.target(w, h), E.target(w, h)], bloom,
+      w, h, bloom, g: null, color: [],
       comp: E.target(w, h), old: E.target(w, h), // собранный кадр и последний кадр прошлой сцены
     };
     E.clear(buffers.old);
     mixing = Math.min(mixing, 0);
-    if (scene) scene.prev = null;
+  }
+  // Буферы самой сцены. Фрактал меняет только число посчитанных точек, остальные — разрешение
+  const inner = () => (buffers.g ? [buffers.g, ...buffers.color] : []);
+  function ensureInner() {
+    const k = scene.sim ? scene.quality : 1;
+    const w = Math.round(buffers.w * k), h = Math.round(buffers.h * k);
+    if (buffers.g && buffers.g.w === w && buffers.g.h === h) return;
+    inner().forEach(E.free);
+    buffers.g = E.target(w, h, { full: true });
+    buffers.color = [E.target(w, h), E.target(w, h)];
+    scene.prev = null;
+  }
+
+  // ---------- Чёткость ----------
+  // Подстраивается под видеокарту в обе стороны: тяжёлой сцене меньше точек, лёгкой — все
+  const BUDGET = 0.78 * 1000 / Math.min(60, cfg.fps || 60); // мс видеокарты на кадр
+  const quality = {}; // с чего начинать следующую сцену этой группы
+  let spent = 0, samples = 0;
+  function adapt(raw) {
+    const s = scene;
+    let ms = null;
+    if (E.timer) {
+      for (let v; (v = E.timer.read()) !== null;) ms = v;
+    } else if (raw < 250) { // точного времени нет, судим по частоте кадров
+      const plan = 1000 / Math.min(60, cfg.fps || 60);
+      ms = raw > plan * 1.4 ? BUDGET * raw / plan : BUDGET * (s.lowered ? 0.85 : 0.6);
+    }
+    if (ms === null) return;
+    if (s.sampled !== s.quality) { s.sampled = s.quality; spent = samples = 0; s.skip = 6; } // ответы ещё про старое
+    if (s.skip > 0) { s.skip--; return; }
+    spent += ms;
+    if (++samples < 12) return;
+    const mean = spent / samples; spent = samples = 0;
+    if (mean < BUDGET && (mean > BUDGET * 0.72 || s.quality === 1)) return;
+    // работа растёт как квадрат чёткости; вверх поднимаемся осторожнее, чем вниз
+    let q = s.quality * Math.min(1.15, Math.sqrt(BUDGET * 0.88 / mean));
+    q = Math.min(1, Math.max(s.sim ? 0.5 : 0.4, Math.round(q * 32) / 32));
+    if (q < s.quality) s.lowered = true;
+    s.quality = quality[s.f.group] = q;
   }
 
   // ---------- Сцена: создание и подготовка ----------
@@ -98,7 +135,7 @@
       f, number, rand, zoom: 0, depth: 0, age: 0, debt: 0, velocity: 0, prev: null,
       paletteIndex: Math.floor(rand() * PALETTES.length),
       phase: rand(), seed: [rand() * 60 + 5, rand() * 60 + 5],
-      density: 0.2 + rand() * 0.12,
+      density: 0.2 + rand() * 0.12, quality: 1,
       spin: (rand() < 0.5 ? -1 : 1) * (0.008 + rand() * 0.01),
       goal: saved.goal || null,
     };
@@ -196,6 +233,7 @@
     oldRate = scene ? Math.max(scene.velocity, 0.015) : 0; oldScale = 1;
     dispose(scene);
     scene = s; scene.prev = null;
+    s.quality = quality[s.f.group] || 1;
     if (upcoming === s) upcoming = null;
     mixing = MIX_TIME;
     ui.sceneChanged();
@@ -241,6 +279,7 @@
   // ---------- Кадр ----------
   function render() {
     ensureBuffers();
+    ensureInner();
     frame++;
     const s = scene, { g, color, bloom, comp, old } = buffers;
     const cur = color[frame & 1];
@@ -263,7 +302,7 @@
   }
 
   // ---------- Цикл ----------
-  let last = 0, due = 0, slow = 0, count = 0;
+  let last = 0, due = 0;
   function loop(now) {
     requestAnimationFrame(loop);
     if (cfg.fps) {
@@ -273,14 +312,11 @@
     const raw = now - last; last = now;
     if (paused) return;
     advance(Math.min(raw, 50) / 1000);
+    if (E.timer) E.timer.begin();
     render();
+    if (E.timer) E.timer.end();
+    adapt(raw);
     ui.tick(now);
-    // Устойчиво медленнее ~40 к/с — снижаем внутреннее разрешение
-    if (raw < 250) { count++; if (raw > Math.max(25, 1300 / (cfg.fps || 1000))) slow++; }
-    if (count >= 60) {
-      if (slow > 40 && autoScale > 0.5) autoScale = Math.max(0.5, autoScale * 0.85);
-      slow = count = 0;
-    }
   }
 
   // ---------- Управление (вызывает ui.js) ----------
@@ -315,20 +351,21 @@
   };
   const ui = createUI(app);
 
-  // Для проверки: открыть сцену id на доле пути part (0..1) и вернуть canvas
-  window.debugShow = (id, part, frames = 24) => {
-    paused = true;
+  // Для проверки: открыть сцену id на доле пути part (0..1), нарисовать frames кадров с чёткостью q
+  window.debugShow = (id, part, frames = 24, q = 1) => {
+    paused = true; frame = 0;
     const f = CATALOG.find((x) => x.id === id);
     if (scene.f !== f) show(newScene(f));
-    mixing = 0;
+    mixing = 0; scene.quality = q;
     if (scene.sim) {
       while (scene.age < f.duration * part) { scene.age += 1 / 60; stepSim(scene, 1 / 60); if (scene.age % 0.5 < 1 / 60) render(); }
       for (let i = 0; i < 12; i++) render();
     } else {
-      scene.age = 5; scene.prev = null; scene.zoom = scene.depth * part;
-      for (let i = 0; i < frames; i++) render();
+      scene.age = 5; scene.prev = null;
+      const v = scene.rate / 60; // камера движется, как при показе
+      for (let i = 1 - frames; i <= 0; i++) { scene.zoom = Math.max(0, scene.depth * part + i * v); render(); }
     }
-    return { canvas, depth: scene.depth };
+    return { canvas, depth: scene.depth, scene };
   };
 
   show(chooseNext());

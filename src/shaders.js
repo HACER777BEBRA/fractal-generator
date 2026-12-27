@@ -1,5 +1,6 @@
 // Шейдеры. Кадр собирается за четыре прохода:
 //  1. фрактал  -> «высота» mu, ловушка, фаза            (RGBA32F)
+//                 (тяжёлые формулы — не в каждой точке, см. uGRes)
 //  2. цвет     -> палитра, рельеф, свечение границы,
 //                 накопление с прошлыми кадрами (сглаживание) (RGBA16F)
 //  3. bloom    -> цепочка уменьшений и увеличений        (RGBA16F)
@@ -65,6 +66,8 @@ void main(){
 
   // Строка 0 текстуры — орбита цели, строка 1 — орбита критической точки 0.
   // Когда |z| < |d|, точность падает: переходим на строку 1 (rebasing).
+  // f.settles — ранний выход для множеств Жюлиа с притягивающим циклом: орбита нуля лежит
+  // глубоко внутри, и точка, которая с ней слилась, уже точно не убежит.
   const deepFractal = (f) => `
 uniform sampler2D uOrbit;
 uniform ivec2 uOrbitLen;
@@ -84,6 +87,7 @@ vec4 fractal(vec2 p){
     float r2 = dot(z,z);
     trap = min(trap, r2);
     if (r2 > 1e6) return vec4(smoothIter(n, r2, ${f.power.toFixed(1)}), sqrt(trap), 0., 0.);
+    ${f.settles ? 'if (row == 1 && dot(d,d) < 1e-10) break;' : ''}
     if (r2 < dot(d,d) || i >= (row == 0 ? uOrbitLen.x : uOrbitLen.y) - 1) {
       d = z; Z = vec2(0); row = 1; i = 0;
     }
@@ -93,7 +97,7 @@ vec4 fractal(vec2 p){
 
   const SHADE = HEAD + `
 uniform sampler2D uG, uHist;
-uniform vec2 uRes;
+uniform vec2 uRes, uGRes, uJitter; // uGRes — сколько точек посчитано на самом деле
 uniform vec3 uPal[6];
 uniform float uTime, uPhase, uDensity, uBlend;
 uniform mat2 uRepM; uniform vec2 uRepT;
@@ -103,10 +107,12 @@ vec3 palette(float t){
   t = fract(t)*6.; int i = int(t); float f = t - float(i); f = f*f*(3. - 2.*f);
   return mix(uPal[i % 6], uPal[(i + 1) % 6], f);
 }
-vec4 G(ivec2 p){ return texelFetch(uG, clamp(p, ivec2(0), ivec2(uRes) - 1), 0); }
+vec4 G(ivec2 p){ return texelFetch(uG, clamp(p, ivec2(0), ivec2(uGRes) - 1), 0); }
 
 void main(){
-  ivec2 px = ivec2(gl_FragCoord.xy);
+  // Ближайшая посчитанная точка и расстояние до неё в пикселях экрана
+  float part = uGRes.y/uRes.y; vec2 at = gl_FragCoord.xy/uRes*uGRes - uJitter;
+  ivec2 px = ivec2(floor(at)); vec2 off = (at - floor(at) - .5)/part;
   vec4 g = G(px);
   vec2 uv = (gl_FragCoord.xy - .5*uRes) / uRes.y;
   float la = uTime*.13 + 2.2;
@@ -121,7 +127,7 @@ void main(){
     vec4 l = G(px - ivec2(1,0)), r = G(px + ivec2(1,0)), b = G(px - ivec2(0,1)), u = G(px + ivec2(0,1));
     vec4 m = vec4(l.x, r.x, b.x, u.x);
     m = mix(m, vec4(g.x), lessThan(m, vec4(0.)));
-    vec2 grad = .5*vec2(m.y - m.x, m.w - m.z);
+    vec2 grad = .5*part*vec2(m.y - m.x, m.w - m.z);
     float gl = length(grad);
     // mu растёт примерно как log2(1/расстояние), отсюда расстояние до границы в пикселях
     float dist = 1.4427 / max(gl, 1e-6);
@@ -154,7 +160,11 @@ void main(){
   // Накопление: прошлый кадр сдвигаем вслед за камерой
   vec2 q = (uRepM*uv + uRepT)*uRes.y/uRes + .5;
   if (uBlend < 1. && all(greaterThan(q, vec2(0))) && all(lessThan(q, vec2(1))))
-    col = mix(texture(uHist, q).rgb, col, uBlend);
+  {
+    // чем дальше посчитанная точка, тем меньше ей веры: детали копятся за несколько кадров
+    float trust = part > .999 ? 1. : min(1.25*exp(-2.2*dot(off, off)), 1.);
+    col = mix(texture(uHist, q).rgb, col, uBlend*trust);
+  }
   outColor = vec4(col, 1.);
 }`;
 
