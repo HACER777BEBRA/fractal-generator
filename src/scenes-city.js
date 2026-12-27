@@ -106,22 +106,46 @@ vec3 air(vec3 c, vec3 rd, float t){ return mix(bright(uPhase + .42)*.32 + palett
       p.step(0); p.facts = () => [`пройдено ступеней: ${Math.floor(Math.abs(y) / 1.7 * 26).toLocaleString('ru')}`, 'конца у лестницы нет: формула повторяет виток за витком']; return p;
     } });
 
-  // --- Резной купол: взгляд вверх ---------------------------------------------------------------------------------------
-  plate({ id: 'dome', name: 'Резной купол', group: 'city', duration: 48, relief: 0.045,
-    params: (s) => ({ uN: [8, 10, 12, 16][Math.floor(s.rand() * 4)], uKind: s.rand() * 10 }),
-    body: `uniform float uN, uKind;
-      float arch(vec2 q){ q.x = abs(q.x); return q.y < 0. ? q.x - .42 : length(vec2(q.x + .34, q.y)) - .76; } // меньше нуля — внутри ниши
-      void main(){ vec2 u = UV*(1.12 - .16*sin(uTime*.07)); u = rot(uTime*.018)*u; float r = length(u), a = atan(u.y, u.x)/6.2831853, px = 1.5/uRes.y;
-        float s = log(r/.085)/.36, k = floor(s), f = s - k; vec3 g = hash3(vec3(k, uKind, 4.)); float n = uN*(k < 1. ? 1. : k < 4. ? 2. : 4.), odd = mod(k, 2.), x = a*n + .5*odd; float id = floor(x), fx = x - id - .5; float asp = 6.2831853*r/n/(r*.36); // пропорции ниши
-        float hue = uPhase + .1 + .13*k + .2*g.x, h, z, w = 0.;
-        if (r < .085) { float m = uN, b = abs(fract(a*m) - .5), star = r/.085*(1.25 - .75*b*2.); h = .45 + .3*smoothstep(1., .2, star); hue = uPhase + .5; z = .35; w = .75*smoothstep(1., .5, star)*(1. + uBass) + .3*smoothstep(.07, .02, abs(star - .95)); }
-        else { vec2 q = vec2(fx, (f - .5)*1.15); float d = arch(q), deep = smoothstep(.02, -.42, d); h = -.5*k/6. + .30*(d > 0. ? 1. : 1. - sqrt(clamp(1. - pow(1. + d*2.2, 2.), 0., 1.))*.95) ; z = .28 + .55*smoothstep(.0, .06, d) + .12*g.y; hue += d < 0. ? .3 : 0.;
-          // узор внутри ниши и золотые кромки
-          float t = floor(3. + 4.*g.y), pat = sin(d*38. + 0.) , star = abs(fract(atan(q.x, q.y + .1)*t/3.14159) - .5)*2., orn = smoothstep(.25, .1, abs(length(q + vec2(0.,.08))*(3.2 - star*1.1) - .55)); if (d < 0.) { h += .05*orn; w += .35*orn*deep; z += .25*orn; h += .012*pat*(1. - deep); }
-          float band = abs(d), gold = smoothstep(.045 + px*20., .02, band) + smoothstep(.05, .025, min(f, 1. - f))*.8; w += .28*min(gold, 1.); h += .06*min(gold, 1.); hue = mix(hue, uPhase + .45, min(gold, 1.)*.8);
-          vec2 v = vec2(fract(fx*4. + .5) - .5, fract(f*4.) - .5); if (d > .04) { float l = length(v); h -= .04*smoothstep(.34, .1, l); w += .12*smoothstep(.16, .05, l); } }
-        float light = exp(-r*r*1.5); outColor = vec4(h*.55, hue, z*(.35 + .8*light), w*(.35 + .85*light)); }`,
-    facts: (p) => [`симметрия ${p.uN}-го порядка`, 'ярусы уменьшаются к центру в одно и то же число раз'] });
+  // --- Дворец на воде: аркады по колено в зеркальной воде --------------------------------------------------------------
+  // Стены стоят на линиях сетки с шагом 2, середина двора — чётные координаты
+  space('water-palace', 'Дворец на воде', { group: 'city', duration: 52, march: solid(`
+float mat_;
+float hole(float u, float y){ float a = abs(mod(u + 1., 2.) - 1.), b = abs(mod(u, .5) - .25); // большая арка внизу, четыре маленьких наверху
+  float big = y < 1.45 ? a - .79 : length(vec2(a, y - 1.45)) - .79; float small = max(y < 3. ? b - .165 : length(vec2(b, y - 3.)) - .165, max(2.58 - y, a - .8)); return min(big, small); }
+vec2 cellOf(vec3 p){ return floor((p.xz + 1.)*.5); }
+vec3 lampAt(vec2 c){ vec3 h = hash3(vec3(c, 31.)); return vec3(c.x*2. + (h.y < .5 ? -.55 : .55) + .06*sin(uTime*.4 + h.z*6.), .1 + .012*sin(uTime*1.3 + h.z*20.), c.y*2. + (h.z - .5)*.9); }
+float lit(vec2 c){ return step(hash3(vec3(c, 31.)).x, .5); }
+float stone(vec3 p){ vec2 w = vec2(abs(mod(p.x, 2.) - 1.), abs(mod(p.z + 1., 4.) - 2.)), v = vec2(w.x, abs(mod(p.z, 2.) - 1.)); // поперечные стены вдвое реже
+  float d = min(max(w.x - .1, -hole(p.z, p.y)), max(w.y - .1, -hole(p.x, p.y))); // w — расстояние до стен
+  float n = min(w.x, w.y), m = max(v.x, v.y); d = min(d, max(n - .15, abs(p.y - 2.44) - .035)); d = min(d, max(n - .17, abs(p.y - 3.62) - .05)); d = max(d, p.y - 3.67);
+  d = min(d, max(m - .3, abs(p.y - 1.42) - .035)); d = min(d, max(m - .33, abs(p.y - .1) - .1)); float ball = length(vec3(v, p.y - 3.86)) - .15; ball = min(ball, max(length(v) - .02, abs(p.y - 4.05) - .16)); return min(d, ball); }
+float solids(vec3 p){ float d = stone(p); mat_ = 0.; vec2 c = cellOf(p); if (lit(c) > .5) { vec3 q = p - lampAt(c); float l = max(length(q*vec3(1.,.8,1.)) - .075, abs(q.y) - .06); if (l < d) { d = l; mat_ = 1.; } } vec2 e = 1. - abs(p.xz - c*2.); return min(d, min(e.x, e.y) + .4); } // фонарик соседнего двора не ближе .47 от границы
+float map(vec3 p){ return min(solids(p), p.y); }
+vec3 SUN(){ return normalize(vec3(.62 + .12*sin(uTime*.04), .82, -.55)); } // солнце сзади, чтобы видеть освещённые стены
+vec3 DAWN(){ return normalize(vec3(.12, .12, 1.)); }
+vec3 sky(vec3 rd){ float y = max(rd.y, 0.), s = max(dot(rd, DAWN()), 0.); vec3 hot = bright(uPhase + .45), c = mix(mix(hot, vec3(1.,.8,.6), .35)*.42, palette(uPhase + .1)*.16 + .012, smoothstep(0., .55, y)); c += hot*(.35*pow(s, 7.) + .25*pow(s, 60.));
+  float cl = fbm(rd.xz/(y + .18)*1.1 + uTime*.01, 2., 4); c += hot*.16*smoothstep(.0, .5, cl)*smoothstep(.03, .3, y); vec3 k = rd*150., i = floor(k), h = hash3(i); if (h.z < .01) c += .5*h.x*smoothstep(.35, .1, length(k - i - .5))*smoothstep(.3, .7, y); return c; }
+vec3 haze(vec3 c, vec3 rd, float t){ vec3 hot = bright(uPhase + .45); return mix(mix(hot, vec3(1.,.8,.6), .35)*.3 + hot*.4*pow(max(dot(rd, DAWN()), 0.), 7.), c, exp(-pow(t*.05, 1.9))); }
+float shadow(vec3 p){ vec3 L = SUN(); float s = .04, k = 1.; for (int i = 0; i < 36; i++) { float d = stone(p + L*s); if (d < .002) return 0.; k = min(k, 14.*d/s); s += max(d*.9, .015); if (p.y + L.y*s > 4.2) break; } return k; }
+vec3 wallLight(vec3 p, vec3 N, vec3 rd, float ao){ vec2 c = cellOf(p + N*.03); vec3 hot = bright(uPhase + .45); float st = noise(p*6.)*.5 + noise(p*21.)*.25; vec3 a = mix(palette(uPhase + .28 + .1*noise(p*.35))*.7 + .1, vec3(.62,.55,.5), .35)*(.85 + .35*st)*(.55 + .45*smoothstep(.0, .35, p.y));
+  float dif = max(dot(N, SUN()), 0.); vec3 col = a*(mix(hot, vec3(1.,.85,.65), .5)*2.5*(dif > 0. ? dif*shadow(p + N*.01) : 0.) + (palette(uPhase + .08)*.3 + .03)*ao*(.75 + .35*N.y) + hot*.1*ao*max(-N.y*.5 + .5, 0.));
+  if (lit(c) > .5) { vec3 l = lampAt(c) + vec3(0.,.06,0.) - p; float r = dot(l, l); col += a*mix(vec3(1.,.6,.25), bright(uPhase + .6), .3)*(max(dot(N, l)/sqrt(r), 0.) + .12)*.2/(r + .05)*ao*(1. + 1.2*uBass); }
+  float web = pow(1. - abs(noise(vec3(p.xz*5. + p.y*3., uTime*.5))), 9.); return col + a*hot*.35*web*exp(-p.y*1.6)*ao; } // блики от воды на стенах
+vec3 lampGlow(vec3 p){ return mix(vec3(1.,.62,.25), bright(uPhase + .6), .25)*(1.9 + 1.8*uBass); }
+vec3 shade(vec3 p, vec3 N, vec3 rd, float t, float ao){ bool water = p.y < solids(p); float F = 1., s = 0., lamp = mat_; vec3 W = vec3(0,1,0), R = rd, q = p, M = N, col = vec3(0); bool hit = true;
+  if (water) { float k = 1./(1. + t*t*.06), e = .02, T = uTime*.35; vec2 u = p.xz, g = vec2(0); // рябь: наклон поверхности воды
+    for (int i = 0; i < 3; i++) { vec2 o = u + vec2(i == 1, i == 2)*e; float n = noise(vec3(o*2.6, T)) + .3*noise(vec3(o*8., T*2.)); if (i == 0) g -= n; else if (i == 1) g.x += n; else g.y += n; } W = vec3(-g.x/e*.007*k, 1., -g.y/e*.007*k);
+    vec2 c = cellOf(p); if (lit(c) > .5) { vec2 o = u - lampAt(c).xz; float r = length(o); W += vec3(o.x, 0., o.y)/(r + .01)*.018*k*sin(r*42. - uTime*5.)*exp(-r*4.5); } W = normalize(W);
+    R = reflect(rd, W); R.y = max(R.y, .004); s = .02; hit = false; for (int i = 0; i < 90; i++) { float d = solids(p + R*s); if (d < .0015 + s*.0012) { hit = true; break; } s += d*.95; if (s > 24. || p.y + R.y*s > 4.4) break; } // отражение — ещё один луч
+    q = p + R*s; lamp = mat_; F = .42 + .58*pow(1. - max(dot(-rd, W), 0.), 3.); }
+  if (!hit) col = sky(R); else if (lamp > .5) col = lampGlow(q); else { if (water) { vec2 k = vec2(1,-1); float e = .002 + s*.001; M = normalize(k.xyy*stone(q + k.xyy*e) + k.yyx*stone(q + k.yyx*e) + k.yxy*stone(q + k.yxy*e) + k.xxx*stone(q + k.xxx*e)); } col = wallLight(q, M, R, water ? clamp(stone(q + M*.12)/.12, .2, 1.) : ao); }
+  if (!water) return col; if (hit) col = haze(col, R, s); return mix((palette(uPhase + .12)*.1 + .004)*(.5 + .5*ao), col, F); }
+vec3 air(vec3 c, vec3 rd, float t){ return t > 23.9 ? c : haze(c, rd, t); }`, { far: '24.', steps: 150, safe: '.95', ao: '.05', near: '.03' }),
+    pilot(s) {
+      const a = s.rand() * 6.28, x0 = Math.floor(s.rand() * 60) * 2, z0 = Math.floor(s.rand() * 200), p = { fov: 1.3, facts: () => ['каждое отражение — отдельный луч, отскочивший от воды', 'рябь почти не видна сама, её выдаёт дрожащее отражение'] };
+      p.step = (t) => { const y = 0.95 + 0.5 * Math.sin(t * 0.09 + a), x = 0.2 * Math.sin(t * 0.11 + a); p.cam = [x0 + x, y, z0 + t * 0.3]; p.rot = frameOf(V.norm([0.38 * Math.sin(t * 0.1 + a * 2), 0.04 - 0.16 * Math.sin(t * 0.09 + a), 1]), [0.03 * Math.sin(t * 0.13), 1, 0]).mat; };
+      p.step(0); return p;
+    } });
 
   // --- Лабиринт: сам строится и сам решается ------------------------------------------------------------------------------
   push({ id: 'maze', name: 'Лабиринт', group: 'city', duration: 50 }, {

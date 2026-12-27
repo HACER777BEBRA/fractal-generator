@@ -1,4 +1,4 @@
-// Микромир: клетки, нейроны, кровь, бактерии, диатомеи, твёрдые и жидкие кристаллы.
+// Микромир: клетки, нейроны, реснички, бактерии, диатомеи, твёрдые и жидкие кристаллы.
 (function () {
   'use strict';
   const { HEAD, FRAG, NOISE, BICUBIC, space, frameOf, V, push, plate, grid } = KIT;
@@ -140,34 +140,34 @@ void main(){
     };
   });
 
-  // --- Кровоток -------------------------------------------------------------------------------------------------
-  const bend = (z) => [0.55 * Math.sin(z * 0.23) + 0.3 * Math.sin(z * 0.11 + 2), 0.45 * Math.sin(z * 0.19 + 1)];
-  space('blood', 'Кровоток', { group: 'micro', duration: 50, march: KIT.solid(`
-vec2 mid(float z){ return vec2(.55*sin(z*.23) + .3*sin(z*.11 + 2.), .45*sin(z*.19 + 1.)); }
-float kind, tint;
-float disc(vec3 p, float r){ vec2 q = vec2(length(p.xy), p.z); float a = length(q - vec2(.66*r, 0.)) - .27*r, b = max(abs(q.y) - .12*r, q.x - .66*r); return smin(a, b, .2*r); }
-float wall(vec3 p){ return 1.25 + .04*noise(p*vec3(3.,3.,2.)) + .05*sin(p.z*1.7 - uTime*2.4)*.5 - length(p.xy - mid(p.z)); }
-float cells(vec3 p){ p.z -= uTime*1.1; const float S = .62; float d = .5, i0 = floor(p.z/S - .5);
-  for (int k = 0; k < 2; k++) { float i = i0 + float(k); vec3 c0 = vec3(mid((i + .5)*S + uTime*1.1), (i + .5)*S);
-    for (int j = 0; j < 4; j++) { vec3 h = hash3(vec3(i, float(j), 7.)); float a = 1.5708*(float(j) + h.x*.8) + i*2.4, r = .28 + .62*sqrt(h.y); vec3 q = p - c0 - vec3(cos(a)*r, sin(a)*r, (h.z - .5)*S*.7); float b = length(q) - .23; if (b > d) continue; if (b > .12) { d = min(d, b); continue; }
-      vec3 g = hash3(vec3(i, float(j), 9.)); if (g.x < .03) { b = length(q) - .2 + .02*sin(q.x*38.)*sin(q.y*38.)*sin(q.z*38.); if (b < d) { d = b; kind = 2.; tint = g.y; } continue; }
-      q.yz = rot(g.y*6.28 + uTime*(g.z - .5)*1.3)*q.yz; q.xz = rot(g.z*6.28 + uTime*(g.x - .5))*q.xz; b = disc(q, .21); if (b < d) { d = b; kind = 1.; tint = g.x; } } }
-  return d; }
-float map(vec3 p){ float w = wall(p); kind = 0.; float c = cells(p); if (w < c) kind = 0.; return min(w, c); }
-vec3 sky(vec3 rd){ return palette(uPhase + .3)*.05; }
-vec3 shade(vec3 p, vec3 N, vec3 rd, float t, float ao){ map(p); float k = kind, h = tint; vec3 L = normalize(uRot*vec3(.4, .6, -.5)); float dif = max(dot(N, L), 0.), rim = pow(1. - max(dot(N, -rd), 0.), 2.5), sp = pow(max(dot(N, normalize(L - rd)), 0.), 50.); vec3 glow = bright(uPhase + .4);
-  if (k > 1.5) return (vec3(.55,.6,.7) + glow*.25)*(dif*.6 + .3*ao) + glow*rim*.7;
-  if (k > .5) return mix(vec3(.62,.035,.03), palette(uPhase + .2 + .2*h)*.8 + vec3(.12,.0,.0), .35)*(dif*.7 + .22*ao + .06) + vec3(1.,.25,.15)*rim*.28*ao + sp*.3;
-  float v = noise(p*vec3(5.,5.,2.5)) + .5*noise(p*13.); return mix(vec3(.3,.03,.05), palette(uPhase + .55)*.5, .45)*(dif*.5 + .28 + .35*v)*ao + glow*rim*.1; }
-vec3 air(vec3 c, vec3 rd, float t){ return mix(mix(vec3(.2,.012,.02), palette(uPhase + .45)*.35, .4), c, exp(-t*t*.045)); }`, { far: '9.', steps: 90, safe: '.8', ao: '.04' }),
-    pilot(s) {
-      const p = { fov: 1.35, facts: () => ['эритроциты сплюснуты с двух сторон, изредка мелькает круглый лейкоцит'] }, a = s.rand() * 6.28, z0 = s.rand() * 200;
-      p.step = (t) => {
-        const z = z0 + t * 0.62, c = bend(z), f = bend(z + 1.6); p.cam = [c[0] + 0.32 * Math.sin(t * 0.21 + a), c[1] + 0.28 * Math.cos(t * 0.17 + a), z];
-        p.rot = frameOf(V.norm(V.add([f[0], f[1], z + 1.6], p.cam, -1)), [Math.sin(t * 0.09 + a), Math.cos(t * 0.09 + a), 0]).mat;
-      };
-      p.step(0); return p;
-    } });
+  // --- Поле ресничек: каждая машет чуть позже соседки, и по полю бегут волны ----------------------------------------------
+  // Ряды идут от дальнего к ближнему, поэтому ближние реснички закрывают дальние без сортировки
+  push({ id: 'cilia', name: 'Поле ресничек', group: 'micro', duration: 50 }, {
+    back: [FRAG + `uniform float uHor; void main(){ float y = UV.y - uHor; vec3 c = mix(palette(uPhase + .12)*.05, palette(uPhase + .02)*.035, smoothstep(0., .5, y)); c += bright(uPhase + .4)*.07*exp(-y*y*45.); outColor = vec4(c*(y < 0. ? 1. + max(y, -.4)*1.6 : 1.), 1.); }`],
+    hair: [FRAG + `in vec2 vAt; in vec3 vInfo; void main(){ float d = abs(vAt.y), s = vAt.x, a = smoothstep(1., .45, d + 2.5*max(s - .93, 0.)/.07*.4); vec3 h = bright(uPhase + vInfo.x), body = (palette(uPhase + vInfo.x)*.55 + h*.18)*(.05 + .95*s*s); vec3 c = body*(1.15 - .75*d*d) + h*vInfo.y*pow(s, 5.)*(.9 + 1.4*uBass); c = mix(palette(uPhase + .12)*.05 + bright(uPhase + .4)*.07, c, vInfo.z); a *= smoothstep(0., .25, vInfo.z)*min(1., s*6. + .15); outColor = vec4(c*a, a); }`,
+      HEAD + NOISE + `uniform vec3 uCam, uWay; uniform vec4 uGrid; uniform mat3 uRot; uniform float uFov, uLong; out vec2 vAt; out vec3 vInfo;
+      void main(){ int seg = int(uGrid.z), id = gl_VertexID/(seg*6), v = gl_VertexID % (seg*6), k = v/6, e = v % 6, nx = int(uGrid.x), nz = int(uGrid.y); float S = uGrid.w; gl_Position = vec4(9,9,0,1); vAt = vec2(0); vInfo = vec3(0);
+        vec2 cell = vec2(float(id % nx - nx/2) + floor(uCam.x/S), float(nz - 1 - id/nx) + floor(uCam.z/S) - 2.); vec3 h = hash3(vec3(cell, 3.)); vec2 root = (cell + .5 + (h.xy - .5)*.95)*S; vec3 A = vec3(root.x, 0., root.y), V0 = (A - uCam)*uRot; if (V0.z < -.3 || abs(V0.x) > (V0.z + 1.2)*uFov*1.1) return;
+        float n = noise(vec3(root*.35, uTime*.05)), n2 = noise(vec3(root*.9, 9. + uTime*.08)), ph = dot(root, uWay.xy)*uWay.z - uTime*3.1 + 2.4*n + .5*h.z, dir = 1.2*n2; float long_ = uLong*(.75 + .35*h.z + .25*n); vec2 D = normalize(rot(dir)*uWay.xy);
+        float beat = sin(ph), ds = 1./float(seg); vec3 P = A, Q = A; int want = (e == 1 || e == 2 || e == 4) ? k + 1 : k; vec3 T = vec3(0,1,0); // быстрый прямой взмах, медленный изогнутый возврат
+        for (int i = 0; i < seg; i++) { float s = (float(i) + .5)*ds, th = .35 + .75*beat + 1.5*s*sin(ph - 1.1 - 1.3*s)*(.65 - .35*beat); vec3 dirv = vec3(D.x*sin(th), cos(th), D.y*sin(th)); if (i < want) { P += dirv*ds*long_; T = dirv; } }
+        float s = float(want)*ds; vec3 c = (P - uCam)*uRot, t = T*uRot; if (c.z < .06) return; vec2 p = c.xy/(c.z*uFov), q = (c.xy + t.xy*.02)/((c.z + t.z*.02)*uFov) - p; q = length(q) > 1e-6 ? normalize(q) : vec2(0,1); float r = (.017 - .011*s)/(c.z*uFov), side = (e == 2 || e == 4 || e == 5) ? 1. : -1.; r = max(r, .9/uRes.y);
+        p += vec2(-q.y, q.x)*r*side; gl_Position = vec4(p*2.*vec2(uRes.y/uRes.x, 1.), 0., 1.); vAt = vec2(s, side); vInfo = vec3(.18 + .22*n + .12*beat + .1*h.z, .12 + .9*smoothstep(.35, 1., beat), exp(-pow(c.z*.17, 2.2))*smoothstep(.06, .5, c.z)); }`],
+    dust: [FRAG + 'in vec4 vC; void main(){ vec2 q = gl_PointCoord*2. - 1.; float d = dot(q, q); if (d > 1.) discard; outColor = vec4(vC.rgb*(exp(-d*5.) - .006)*vC.a, 0.); }',
+      HEAD + NOISE + `uniform vec3 uCam, uWay; uniform mat3 uRot; uniform float uFov, uLong; out vec4 vC; void main(){ vec3 h = hash3(vec3(gl_VertexID, 2., 5.)), g = hash3(vec3(gl_VertexID, 8., 1.)); vec3 b = vec3(7., 1.3, 8.), p = vec3(h.x*b.x, uLong*1.05 + h.y*h.y*b.y, h.z*b.z); p.xz += uWay.xy*uTime*(.22 + .2*g.x); p.xz = mod(p.xz - uCam.xz + b.xz*vec2(.5, .02), b.xz) - b.xz*vec2(.5, .02) + uCam.xz; p.y += .07*sin(uTime*(.5 + g.y) + g.z*6.);
+        vec3 c = (p - uCam)*uRot; gl_Position = vec4(9,9,0,1); vC = vec4(0); if (c.z < .15) return; gl_Position = vec4(c.xy/(c.z*uFov)*2.*vec2(uRes.y/uRes.x, 1.), 0., 1.); float r = (.012 + .02*g.x*g.x)*uRes.y/(c.z*uFov); gl_PointSize = clamp(r*2., 2., uRes.y*.09); vC = vec4(bright(uPhase + .4 + .25*g.y), .7*exp(-c.z*.3)*smoothstep(.15, .7, c.z)); }`],
+  }, (ctx, s) => {
+    const NX = 170, NZ = 130, SEG = 7, S = 0.062, a0 = s.rand() * 6.28, turn = (s.rand() < 0.5 ? 1 : -1) * (0.5 + s.rand() * 0.9), way = [Math.sin(turn), Math.cos(turn), 3.2 + s.rand() * 2.2], long = 0.42 + s.rand() * 0.14, x0 = s.rand() * 300;
+    return {
+      draw(out) {
+        const t = s.age, cam = [x0 + 0.5 * Math.sin(t * 0.06 + a0), 1.05 + 0.24 * Math.sin(t * 0.08 + a0), t * 0.13], pitch = -0.48 + 0.1 * Math.sin(t * 0.07 + a0), F = frameOf(V.norm([0.16 * Math.sin(t * 0.05 + a0), pitch, 1]), [0.05 * Math.sin(t * 0.09), 1, 0]).mat, view = { uCam: cam, uRot: { mat3: F }, uFov: 1.05, uWay: way, uLong: long };
+        ctx.run('back', out.color, { uHor: -pitch / 1.05 });
+        ctx.run('hair', out.color, { ...view, uGrid: [NX, NZ, SEG, S] }, {}, { blend: 'over', tris: NX * NZ * SEG * 6 });
+        ctx.run('dust', out.color, view, {}, { blend: 'add', points: 260 });
+      },
+      facts: () => [`ресничек на поле: ${(NX * NZ).toLocaleString('ru')}`, `длина волны — около ${Math.round(6.283 / way[2] / S)} ресничек`],
+    };
+  });
 
   // --- Колония бактерий: бактерии едят и размножаются, еда медленно подтекает издалека ----------------------------
   // x — бактерии, y — еда, z — когда клетку заняли, w — подвижность в этом месте
