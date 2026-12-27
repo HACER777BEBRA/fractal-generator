@@ -6,6 +6,8 @@
 //     warm — разгон до показа, facts() — строки «сейчас на экране» для панели
 //   ресурсы из ctx.target() и ctx.data() освобождает main.js
 //   s.rand() — случайные числа показа (не Math.random: иначе избранное не повторится)
+//   s.knob(ключ, обычное значение, имена?) — число, которое можно менять в «Параметрах»; список — в knobs.js
+//   s.link(p) — подставить в p то, что выбрано в «Параметрах»
 (function () {
   'use strict';
 
@@ -103,12 +105,12 @@ vec4 bicubic(sampler2D t, vec2 q){
       field: [FRAG + NOISE + d.body], ...(d.relief ? { lit: [LIT] } : {}),
       ...(d.part ? { grow: [FRAG + BICUBIC + 'uniform sampler2D uTex; void main(){ vec2 q = gl_FragCoord.xy/uRes; vec4 a = texture(uTex, q), b = bicubic(uTex, q); outColor = ' + (d.relief ? 'b' : 'vec4(max(a + (a - b)*.5, 0.).rgb, 1.)') + '; }'] } : {}),
     }, (ctx, s) => {
-      const p = d.params ? d.params(s) : {};
+      const p = s.link(d.params ? d.params(s) : {});
       const small = d.part ? ctx.target(Math.round(ctx.w * d.part), Math.round(ctx.h * d.part)) : null;
       return {
         facts: d.facts && (() => d.facts(p, s.age)),
         draw(out) {
-          if (d.tick) d.tick(p, s.age);
+          if (d.tick) { d.tick(p, s.age); s.link(p); }
           ctx.run('field', small || (d.relief ? out.g : out.color), { uSeed: s.seed, ...p });
           if (small) ctx.run('grow', d.relief ? out.g : out.color, {}, { uTex: small });
           if (d.relief) ctx.run('lit', out.color, { uRelief: d.relief }, { uG: out.g });
@@ -127,7 +129,7 @@ vec4 at(int x, int y){ return texelFetch(uTex, (me + ivec2(x,y) + dim) % dim, 0)
       init: [FRAG + RANDOM + NOISE + d.init], step: [CELLS + d.step],
       look: [FRAG + BICUBIC + NOISE + 'uniform sampler2D uTex;\n' + d.look], ...(d.relief ? { lit: [LIT] } : {}),
     }, (ctx, s) => {
-      const h = d.h, w = d.square ? h : Math.round(h * ctx.w / ctx.h), p = d.params ? d.params(s) : {};
+      const h = d.h, w = d.square ? h : Math.round(h * ctx.w / ctx.h), p = s.link(d.params ? d.params(s) : {});
       const f = swap(() => ctx.target(w, h, { full: true, linear: true, repeat: !d.square }));
       let n = Math.floor(s.rand() * 5e4) * 2, debt = 0;
       ctx.run('init', f.a, { uSeed: s.seed, uFrame: n, ...p });
@@ -135,7 +137,7 @@ vec4 at(int x, int y){ return texelFetch(uTex, (me + ivec2(x,y) + dim) % dim, 0)
       return {
         warm: d.warm ? [Math.ceil(d.warm / 8), () => { for (let i = 0; i < 8; i++) go(0); }] : null,
         facts: d.facts && (() => d.facts(p, s.age, w, h)),
-        step(t) { if (d.tick) d.tick(p, t); for (debt += d.rate || p.rate || 1; debt >= 1; debt--) go(t); },
+        step(t) { if (d.tick) { d.tick(p, t); s.link(p); } for (debt += d.rate || p.rate || 1; debt >= 1; debt--) go(t); },
         draw(out) {
           ctx.run('look', d.relief ? out.g : out.color, { uSeed: s.seed, ...p }, { uTex: f.a });
           if (d.relief) ctx.run('lit', out.color, { uRelief: d.relief }, { uG: out.g });
@@ -157,7 +159,7 @@ vec4 at(int x, int y){ return texelFetch(uTex, (me + ivec2(x,y) + dim) % dim, 0)
           vAt = vec2(mix(-vR, vLen + vR, o.x), o.y*vR); vec2 p = a.xy + d*vAt.x + vec2(-d.y, d.x)*vAt.y; if (a.w <= 0. || b.w <= 0.) p = vec2(9);
           gl_Position = vec4(p*2.*vec2(uRes.y/uRes.x, 1.), 0., 1.); }`],
     }, (ctx, s) => {
-      const n = d.count, h = Math.ceil((n + 1) / 256), a = new Float32Array(256 * h * 4), p = d.params ? d.params(s) : {};
+      const n = d.count, h = Math.ceil((n + 1) / 256), a = new Float32Array(256 * h * 4), p = s.link(d.params ? d.params(s) : {});
       const uState = ctx.data(256, h, a);
       return {
         facts: d.facts && (() => d.facts(p, s.age)),

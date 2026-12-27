@@ -14,7 +14,7 @@
         outColor = vec4(was*(.35 + .65*k)*(.75 + .25*gap), uPhase + .08 + .8*k, was*(.2 + .75*sqrt(k + .04))*(.45 + .55*gap) + .006, .8*c.z*c.z*gap + .9*exp(-dot(a,a)*26000.) + .06*exp(-dot(a,a)*300.)); }`],
     lit: [LIT],
   }, (ctx, s) => {
-    const [rule, total, h] = ANTS[Math.floor(s.rand() * ANTS.length)], w = Math.round(h * ctx.w / ctx.h), n = rule.length;
+    const [rule, total, h] = ANTS[s.knob('kind', Math.floor(s.rand() * ANTS.length), ANTS.map((x) => x[0].replace(/L/g, 'Л').replace(/R/g, 'П')))], w = Math.round(h * ctx.w / ctx.h), n = rule.length;
     const a = new Float32Array(w * h * 4), uTex = ctx.data(w, h, a), turn = [...rule].map((c) => (c === 'R' ? 1 : 3));
     let x = w >> 1, y = h >> 1, d = Math.floor(s.rand() * 4), done = 0, heat = [];
     let x0 = x, x1 = x, y0 = y, y1 = y; const view = [x + 0.5, y + 0.5, 26];
@@ -44,7 +44,7 @@
   // --- Гладкая жизнь (SmoothLife, Штефан Рафлер) -------------------------------------------------------
   grid({
     id: 'smoothlife', name: 'Гладкая жизнь', group: 'life', duration: 50, h: 300, rate: 0.5, relief: 0.03, warm: 24,
-    params: (s) => ({ uBorn: [0.278, 0.365], uLive: [0.267, 0.445 + s.rand() * 0.01] }),
+    params: (s) => ({ uBorn: [0.278, 0.365], uLive: [0.267, s.knob('crowd', 0.445 + s.rand() * 0.01)] }),
     init: 'void main(){ vec2 p = gl_FragCoord.xy; float a = 0.; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 i = floor(p/26.) + vec2(x,y); vec3 h = hash3(vec3(i, uSeed.x*99.)); if (h.z < .5) a = max(a, smoothstep(9.5, 8.5, length(p - (i + h.xy)*26.))); } outColor = vec4(a, a, 0., 0.); }',
     step: `uniform vec2 uBorn, uLive; float sig(float x, float a, float w){ return 1./(1. + exp(-(x - a)*4./w)); }
       void main(){ BEGIN float n = 0., m = 0., nw = 0., mw = 0.;
@@ -92,7 +92,7 @@
         return back; }
       void main(){ vec2 u = UV, e = vec2(.125, .375)/uRes.y; outColor = vec4(.25*(shoot(u + e.xy) + shoot(u + vec2(-e.y, e.x)) + shoot(u - e.xy) + shoot(u + vec2(e.y, -e.x))), 1.); }`],
   }, (ctx, s) => {
-    const f = swap(() => ctx.target(N * 10, N * 8, { full: true })), first = Math.floor(s.rand() * CRYSTALS.length), jump = 1 + Math.floor(s.rand() * (CRYSTALS.length - 1));
+    const f = swap(() => ctx.target(N * 10, N * 8, { full: true })), first = s.knob('kind', Math.floor(s.rand() * CRYSTALS.length), CRYSTALS.map((c) => `${c.b.join(', ')} из ${c.m}${c.s ? ', гаснет' : ''}`)), jump = 1 + Math.floor(s.rand() * (CRYSTALS.length - 1));
     const list = (a) => ({ float: Array.from({ length: 27 }, (_, i) => (a ? +a.includes(i) : 1)) }), PERIOD = 25, RATE = 2.3, LAST = N / 2 - 2;
     const tilt = 0.35 + s.rand() * 0.3, spin = s.rand() * 6.28, way = s.rand() < 0.5 ? -1 : 1;
     let round = -1, n = 0, melt = 0, u, rule, size = 3;
@@ -139,7 +139,7 @@
       vec3 c = a.rgb*(.62 + .5*uBass) + b.rgb*.16 + d.rgb*d.a*.12; outColor = vec4(c*c*.55 + c*.35 + palette(uPhase + .03)*.02, 1.); }`],
   }, (ctx, s) => {
     const h = 400, w = Math.round(h * ctx.w / ctx.h / 2) * 2, f = swap(() => ctx.target(w, h, { full: true })), pic = ctx.target(w, h, { mips: true, linear: true });
-    const uKind = Math.floor(s.rand() * FIGURES.length), MAX = 700 + Math.floor(s.rand() * 300);
+    const uKind = s.knob('uKind', Math.floor(s.rand() * FIGURES.length), FIGURES), MAX = 700 + Math.floor(s.rand() * 300);
     ctx.run('init', f.a, { uKind, uLeaf: 3 + Math.floor(s.rand() * 6), uSeed: s.seed, uFrame: Math.floor(s.rand() * 9999) });
     let n = 0, back = false;
     return {
@@ -175,7 +175,7 @@
     const base = Math.floor(s.rand() * 9999); let n = 0, slide = 0, k = -1, left = 0, hue = 0;
     const go = () => {
       const fresh = left <= 0; if (fresh) { k++; left = 110 + Math.floor(s.rand() * 90); hue = (hue + 0.31) % 1; }
-      left--; const uRule = order[k % order.length];
+      left--; const uRule = s.knob('rule', order[k % order.length]);
       ctx.run('row', f.b, { uRule, uFresh: +fresh, uHue: hue, uMany: +(uRule === 110 || uRule === 124 || uRule === 54), uFrame: base + n++ }, { uTex: f.a }); f.flip();
     };
     ctx.clear(f.a);
@@ -183,7 +183,7 @@
       warm: [Math.ceil(h / 10), () => { for (let i = 0; i < 10; i++) go(); }],
       step() { for (slide += 0.42; slide >= 1; slide--) go(); },
       draw(out) { ctx.run('look', out.g, { uSlide: slide }, { uTex: f.a }); ctx.run('lit', out.color, { uRelief: 0.006 }, { uG: out.g }); },
-      facts: () => [`сейчас внизу рождается правило ${order[k % order.length]}`, `строк просчитано: ${n.toLocaleString('ru')}`],
+      facts: () => [`сейчас внизу рождается правило ${s.knob('rule', order[k % order.length])}`, `строк просчитано: ${n.toLocaleString('ru')}`],
     };
   });
 })();

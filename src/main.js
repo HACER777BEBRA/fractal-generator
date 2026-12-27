@@ -16,6 +16,7 @@
     groups: params.get('show') ? params.get('show').split(',') : null, // какие группы показывать
     wallpaper: params.get('wallpaper') === '1', // без подписи, курсора и клавиш
     stay: false,                           // повторять текущую сцену с новыми числами
+    hold: false,                           // не уходить со сцены, пока открыты «Параметры»
   };
   try { // выбранное в меню; то, что задано в адресе, важнее
     const saved = JSON.parse(localStorage.getItem('settings')) || {};
@@ -24,7 +25,7 @@
   } catch { /* память браузера недоступна */ }
 
   // Палитры: по 6 цветов, замкнуты в кольцо
-  const PALETTES = [
+  const COLORS = [
     ['#00052e', '#0b3fb5', '#4fc3ff', '#fff3d6', '#ff9a1f', '#5a1030'],
     ['#12002b', '#5b1bb8', '#ff3fa4', '#ffc46b', '#ff5a36', '#3a0647'],
     ['#00131a', '#006d77', '#3df5c4', '#f1ffd8', '#1f9ed8', '#052a5c'],
@@ -35,7 +36,8 @@
     ['#050014', '#1746a2', '#29e6d3', '#ffe45e', '#ff477e', '#4a0a55'],
     ['#0d0208', '#7a1040', '#ff2e63', '#ffd1b3', '#28c2ff', '#0a2a66'],
     ['#080500', '#5c3a00', '#e0a82e', '#fff8dc', '#6fb7c9', '#0d2b3a'],
-  ].map((p) => new Float32Array(p.flatMap((h) =>
+  ];
+  const PALETTES = COLORS.map((p) => new Float32Array(p.flatMap((h) =>
     [1, 3, 5].map((i) => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, 2.2)))));
 
   // Группы и их доля в показе: фракталов больше, поэтому сначала выбираем группу
@@ -54,7 +56,7 @@
   for (const f of FRACTALS) f.group = 'fractal';
   const CATALOG = [...FRACTALS, ...SCENES];
 
-  const MIX_TIME = 2.4; // длительность перехода между сценами, с
+  const MIX_TIME = 2.4, QUICK = 0.7; // длительность перехода между сценами и при смене параметров, с
 
   const canvas = document.getElementById('view');
   const E = createEngine(canvas);
@@ -136,6 +138,7 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
+  const COMMON = ['phase', 'density', 'spin', 'tempo'];
   function newScene(f, saved = {}) {
     const number = saved.number === undefined ? Math.floor(Math.random() * 2 ** 32) : saved.number;
     const rand = random(number);
@@ -145,13 +148,29 @@
       phase: rand(), seed: [rand() * 60 + 5, rand() * 60 + 5],
       density: 0.2 + rand() * 0.12, quality: 1,
       spin: (rand() < 0.5 ? -1 : 1) * (0.008 + rand() * 0.01),
-      goal: saved.goal || null,
+      goal: saved.goal || null, turn: 0, tempo: 1,
+      // Параметры: pinned — выбранное человеком, values — какие числа сейчас, names — имена вариантов
+      asked: saved.number !== undefined, pinned: { ...saved.knobs }, values: {}, names: {},
     };
+    for (const k of f.knobs) if (k.def !== undefined) s.values[k.key] = k.def;
+    s.fill = { ...s.values };
+    s.knob = (key, usual, names) => {
+      s.values[key] = usual; if (names) s.names[key] = names;
+      return key in s.pinned ? s.pinned[key] : usual;
+    };
+    s.link = (p) => { s.linked = p; for (const k in s.pinned) if (typeof p[k] === 'number') p[k] = s.pinned[k]; return p; };
+    for (const k in s.pinned) apply(s, k, s.pinned[k]);
+    s.repaint = saved.palette !== undefined && saved.palette !== s.paletteIndex; // палитру выбрал человек
     if (saved.palette !== undefined) s.paletteIndex = saved.palette;
     s.palette = PALETTES[s.paletteIndex];
     s.zoom = saved.zoom || 0;
     s.task = build(s);
     return s;
+  }
+  // Параметр, который действует сразу
+  function apply(s, key, v) {
+    if (COMMON.includes(key)) s[key] = v;
+    if (s.linked && typeof s.linked[key] === 'number') s.linked[key] = v;
   }
   function makeSim(s) {
     ensureBuffers();
@@ -163,9 +182,11 @@
       data: (tw, th, a) => own(E.data(tw, th, a)),
       // Один проход: программа, куда рисуем, числа, текстуры
       run(name, dst, uniforms, textures, o = {}) {
+        for (const { key } of s.f.knobs) if (uniforms && typeof uniforms[key] === 'number' && !(key in s.pinned)) s.values[key] = uniforms[key];
+        if (o.keep !== undefined) o = { ...o, keep: s.knob('keep', o.keep) };
         E.run(E.program(...s.f.programs[name]), dst, {
           uTime: o.time === undefined ? s.age : o.time, uPhase: s.phase, uPal: { vec3: s.palette },
-          uBass: audio.bass, uTreble: audio.treble, ...uniforms,
+          uBass: audio.bass, uTreble: audio.treble, ...s.fill, ...uniforms, ...s.pinned,
         }, textures, o);
       },
     }, s);
@@ -223,7 +244,7 @@
   fillBags();
   let favoriteBag = null; // если задан — показываем только избранное
   function chooseNext() {
-    if (cfg.stay && scene) return newScene(scene.f);
+    if (cfg.stay && scene) return newScene(scene.f, tuned(scene)); // выбранные параметры остаются
     if (favoriteBag) {
       const fav = favoriteBag(), f = CATALOG.find((x) => x.id === fav.id);
       if (f) return newScene(f, fav);
@@ -234,11 +255,31 @@
   // ---------- Смена сцен ----------
   let scene = null, upcoming = null, frame = 0, time = 0, paused = false;
   let mixing = 0;          // сколько ещё длится переход, с
+  let mixTime = MIX_TIME;
   let oldRate = 0, oldScale = 1; // прошлый кадр продолжает приближаться с той же скоростью
 
-  function show(s) {
+  // Выбранное в «Параметрах»; номер добавляется отдельно
+  const tuned = (s) => ({ knobs: { ...s.pinned }, ...(s.repaint ? { palette: s.paletteIndex } : {}) });
+  // Та же сцена с новыми числами строится рядом и сменяет текущую, когда готова
+  let draft = null, draftAt = 0;
+  function remake(number = scene.number, wait = 0) {
+    scene.wanted = number; draftAt = performance.now() + wait;
+  }
+  function workDraft() {
+    if (draftAt && performance.now() >= draftAt) {
+      dispose(draft); draftAt = 0;
+      draft = newScene(scene.f, { ...tuned(scene), number: scene.wanted });
+    }
+    if (!draft) return;
+    const until = performance.now() + 8;
+    for (let i = 0; i < 4 && draft.task && performance.now() < until; i++) if (draft.task.next().done) draft.task = null;
+    if (!draft.task) { const s = draft; draft = null; show(s, QUICK); }
+  }
+
+  function show(s, mixLength = MIX_TIME) {
+    dispose(draft); draft = null; draftAt = 0;
     if (s.task) complete(s);
-    if (s.failed && !only && !favoriteBag) { // не нашлось, куда приближаться
+    if (s.failed && !only && !favoriteBag && !s.asked) { // не нашлось, куда приближаться
       dispose(s); s = newScene(FRACTALS[0]); complete(s);
     }
     ensureBuffers();
@@ -248,7 +289,7 @@
     scene = s; scene.prev = null;
     s.quality = quality[s.f.group] || 1;
     if (upcoming === s) upcoming = null;
-    mixing = MIX_TIME;
+    mixing = mixTime = mixLength;
     ui.sceneChanged();
   }
   function next() { show(upcoming || chooseNext()); }
@@ -268,7 +309,7 @@
 
   function advance(dt) {
     audio.update(dt);
-    const s = scene, live = dt * (1 + 0.8 * audio.bass); // под музыку всё движется быстрее
+    const s = scene, live = dt * s.tempo * (1 + 0.8 * audio.bass); // под музыку всё движется быстрее
     time += dt; s.age += live;
     s.phase += audio.mid * dt * 0.05;
     mixing -= dt;
@@ -281,12 +322,13 @@
       stepSim(s, live);
     } else zoom.advance(s, live, cfg.speed);
 
+    if (draft || draftAt) { workDraft(); return; }
     if (mixing < 0 && !upcoming) upcoming = chooseNext();
     if (upcoming && upcoming.task && upcoming.task.next().done) {
       upcoming.task = null;
       if (upcoming.failed && !only && !favoriteBag) { dispose(upcoming); upcoming = null; }
     }
-    if (s.sim ? s.age > s.f.duration : s.zoom >= s.depth) next();
+    if (!cfg.hold && (s.sim ? s.age > s.f.duration : s.zoom >= s.depth)) next();
   }
 
   // ---------- Кадр ----------
@@ -308,7 +350,7 @@
       E.run(up, bloom[i - 1], { uTexel: [1 / bloom[i].w, 1 / bloom[i].h] }, { uTex: bloom[i] }, { blend: 'add' });
 
     E.run(mix, comp, {
-      uMix: Math.min(1, 1 - mixing / MIX_TIME), uOldScale: oldScale, uTime: s.number % 1000,
+      uMix: Math.min(1, 1 - mixing / mixTime), uOldScale: oldScale, uTime: s.number % 1000,
       uBass: audio.bass, uBeat: audio.beat,
     }, { uTex: cur, uBloom: bloom[0], uOld: old });
     E.run(final, null, {}, { uTex: comp });
@@ -334,20 +376,33 @@
 
   // ---------- Управление (вызывает ui.js) ----------
   const app = {
-    canvas, audio, cfg, GROUPS, CATALOG, next, open,
+    canvas, audio, cfg, GROUPS, CATALOG, COLORS, next, open,
     get scene() { return scene; },
     get paused() { return paused; },
     get buffers() { return buffers; },
     iterations: () => zoom.iterations(scene),
     togglePause() { paused = !paused; },
-    nextPalette() {
-      scene.paletteIndex = (scene.paletteIndex + 1) % PALETTES.length;
-      scene.palette = PALETTES[scene.paletteIndex];
+    nextPalette() { app.setPalette((scene.paletteIndex + 1) % PALETTES.length); },
+    setPalette(i) {
+      scene.paletteIndex = i; scene.palette = PALETTES[i]; scene.repaint = true;
+      if (draft) Object.assign(draft, { paletteIndex: i, palette: PALETTES[i], repaint: true });
+      refresh();
     },
+    // Число сейчас: выбранное или то, с которым работает сцена
+    knob: (key) => (key === 'phase' ? ((scene.phase % 1) + 1) % 1 : COMMON.includes(key) ? scene[key] : key in scene.pinned ? scene.pinned[key] : scene.values[key]),
+    setKnob(key, v, fresh) {
+      scene.pinned[key] = v; apply(scene, key, v);
+      if (draft) { draft.pinned[key] = v; apply(draft, key, v); }
+      if (fresh) remake(draftAt || draft ? scene.wanted : scene.number, 200); else refresh();
+    },
+    setNumber(n) { remake(n >>> 0); },
+    get number() { return draftAt || draft ? scene.wanted : scene.number; },
+    resetKnobs() { scene.pinned = {}; scene.repaint = false; remake(app.number); },
     faster(k) { cfg.speed = Math.min(5, Math.max(0.2, cfg.speed * k)); },
     // Описание показа, по которому его можно повторить
     snapshot: () => ({
       id: scene.f.id, number: scene.number, palette: scene.paletteIndex,
+      ...(Object.keys(scene.pinned).length ? { knobs: { ...scene.pinned } } : {}),
       ...(scene.goal ? { goal: scene.goal, zoom: Math.max(0, scene.zoom - 0.5) } : {}),
     }),
     thumbnail(tw, th) {
@@ -368,19 +423,25 @@
       dispose(upcoming); upcoming = null;
     },
   };
+  // Следующая сцена с повтором уже могла собраться со старыми параметрами; на паузе кадр надо нарисовать самим
+  function refresh() {
+    if (cfg.stay) { dispose(upcoming); upcoming = null; }
+    if (paused) { scene.prev = null; for (let i = 0; i < 6; i++) render(); }
+  }
   const ui = createUI(app);
 
-  // Для проверки: открыть сцену id на доле пути part (0..1), нарисовать frames кадров с чёткостью q
+  // Для проверки: открыть сцену id на доле пути part (0..1), нарисовать frames кадров с чёткостью q.
+  // fresh — построить заново, можно с описанием: { id, number, knobs }
   window.debugShow = (id, part, frames = 24, q = 1, fresh = false) => {
     paused = true; frame = 0;
     const f = CATALOG.find((x) => x.id === id);
-    if (scene.f !== f || fresh) show(newScene(f));
+    if (scene.f !== f || fresh) show(newScene(f, fresh.id ? fresh : {}));
     mixing = 0; scene.quality = q;
     if (scene.sim) {
       while (scene.age < f.duration * part) { scene.age += 1 / 60; stepSim(scene, 1 / 60); if (scene.age % 0.5 < 1 / 60) render(); }
       for (let i = 0; i < 12; i++) render();
     } else {
-      scene.age = 5; scene.prev = null;
+      scene.age = 5; scene.turn = 5 * scene.spin; scene.prev = null;
       const v = scene.rate / 60; // камера движется, как при показе
       for (let i = 1 - frames; i <= 0; i++) { scene.zoom = Math.max(0, scene.depth * part + i * v); render(); }
     }

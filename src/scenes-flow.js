@@ -32,11 +32,11 @@ void main(){
         let a = ctx.target(n, m, { full: true }), b = ctx.target(n, m, { full: true });
         const k = Math.min(1, 1440 / ctx.h);
         const acc = ctx.target(Math.round(ctx.w * k), Math.round(ctx.h * k), { mips: true });
-        const extra = def.params ? def.params(s) : {};
+        const extra = s.link(def.params ? def.params(s) : {});
         ctx.clear(a, [0, 0, 0, 0]); ctx.clear(acc, [0, 0, 0, 0]);
         let frame = 0;
         const advance = (t) => {
-          if (def.tick) def.tick(extra, t);
+          if (def.tick) { def.tick(extra, t); s.link(extra); }
           ctx.run('update', b, { uFrame: ++frame, uSeed: s.seed, uAspect: ctx.w / ctx.h, ...extra }, { uState: a }, { time: t });
           [a, b] = [b, a];
         };
@@ -68,7 +68,7 @@ void main(){
     lib: NOISE, count: [176, 128],
     update: `
       uniform float uAspect;
-      float psi(vec2 p, float t){ return noise(vec3(p*1.5, t)) + .45*noise(vec3(p*3.4 + 7., t*1.4)) + .13*noise(vec3(p*8.5, t*2.)); }
+      float psi(vec2 p, float t){ return noise(vec3(p*1.5, t)) + uCurl*.45*noise(vec3(p*3.4 + 7., t*1.4)) + uCurl*.13*noise(vec3(p*8.5, t*2.)); }
       void main(){
         vec4 s = SELF; seedRandom();
         if (s.w <= 0.) { // рождаются пятнами, чтобы между прядями оставалась темнота
@@ -87,12 +87,12 @@ void main(){
   // --- Аттракторы-отображения ------------------------------------------------
   const map = (id, name, sets, formula, scale) => particles({
     id, name, keep: 0.93, repeat: 2, gain: 0.9, gamma: 1.25, bright: 1.9, count: [1024, 512],
-    params: (s) => ({ uP: sets[Math.floor(s.rand() * sets.length)] }),
+    params: (s) => ({ uP: sets[s.knob('set', Math.floor(s.rand() * sets.length), sets.map((_, i) => `${i + 1}`))] }),
     update: `
       uniform vec4 uP;
       void main(){
         vec4 s = SELF; seedRandom();
-        vec4 q = uP + .09*sin(uTime*vec4(.11,.083,.13,.071)); // форма медленно перетекает
+        vec4 q = uP + uShift*vec4(1., -.6, .8, -1.) + .09*sin(uTime*vec4(.11,.083,.13,.071)); // форма медленно перетекает
         int n = 1;
         if (uTime == 0. || rnd() < .01) { s.xy = disc()*1.5; n = 24; }
         vec2 z = s.xy, w = z;
@@ -131,10 +131,10 @@ void main(){
       c = bright(uPhase + s.w*${o.tint} + uTime*.005)*(.55 + .45*smoothstep(.6, -.6, q.z));
     }`,
   });
-  flow3('lorenz', 'Аттрактор Лоренца', { f: 'vec3(10.*(y - x), x*(28. - z) - y, x*y - 2.6667*z)', center: '0.,0.,25.', start: '0.,1.,2.', box: '2.', dt: '.0045', scale: '.0195', tint: '.0035', up: true, lines: true });
-  flow3('thomas', 'Аттрактор Томаса', { f: 'vec3(sin(y) - .19*x, sin(z) - .19*y, sin(x) - .19*z)', center: '0.,0.,0.', box: '6.', renew: '.0004', dt: '.035', scale: '.1', tint: '.3' });
-  flow3('aizawa', 'Аттрактор Айзавы', { f: 'vec3((z - .7)*x - 3.5*y, 3.5*x + (z - .7)*y, .6 + .95*z - z*z*z/3. - (x*x + y*y)*(1. + .25*z) + .1*z*x*x*x)', center: '0.,0.,.65', box: '.8', renew: '.0006', dt: '.0075', scale: '.27', tint: '.09', up: true, tilt: '.35' });
-  flow3('halvorsen', 'Аттрактор Халворсена', { f: 'vec3(-1.4*x - 4.*y - 4.*z - y*y, -1.4*y - 4.*z - 4.*x - z*z, -1.4*z - 4.*x - 4.*y - x*x)', center: '-3.,-3.,-3.', box: '4.', dt: '.0035', scale: '.029', tint: '.0035', lines: true });
+  flow3('lorenz', 'Аттрактор Лоренца', { f: 'vec3(10.*(y - x), x*(uK - z) - y, x*y - 2.6667*z)', center: '0.,0.,25.', start: '0.,1.,2.', box: '2.', dt: '.0045', scale: '.0195', tint: '.0035', up: true, lines: true });
+  flow3('thomas', 'Аттрактор Томаса', { f: 'vec3(sin(y) - uK*x, sin(z) - uK*y, sin(x) - uK*z)', center: '0.,0.,0.', box: '6.', renew: '.0004', dt: '.035', scale: '.1', tint: '.3' });
+  flow3('aizawa', 'Аттрактор Айзавы', { f: 'vec3((z - .7)*x - uK*y, uK*x + (z - .7)*y, .6 + .95*z - z*z*z/3. - (x*x + y*y)*(1. + .25*z) + .1*z*x*x*x)', center: '0.,0.,.65', box: '.8', renew: '.0006', dt: '.0075', scale: '.27', tint: '.09', up: true, tilt: '.35' });
+  flow3('halvorsen', 'Аттрактор Халворсена', { f: 'vec3(-uK*x - 4.*y - 4.*z - y*y, -uK*y - 4.*z - 4.*x - z*z, -uK*z - 4.*x - 4.*y - x*x)', center: '-3.,-3.,-3.', box: '4.', dt: '.0035', scale: '.029', tint: '.0035', lines: true });
 
   // --- Fractal flames ----------------------------------------------------------
   // Случайный набор преобразований проверяется на CPU: берём те, что дают богатую форму.
@@ -219,7 +219,7 @@ void main(){
         if ((uTime == 0. && uFrame < 2.) || rnd() < .004 || !(dot(s.xy, s.xy) < 1e6)) { s = vec4(disc(), rnd(), 0.); n = 16; }
         for (int i = 0; i < n; i++) {
           int j = min(int(rnd()*4.), 3);
-          vec2 p = uM[j]*(rot(.3*sin(uTime*.09 + float(j)*2.1))*s.xy) + uO[j].xy;
+          vec2 p = uM[j]*(rot(uWave*sin(uTime*.09 + float(j)*2.1))*s.xy) + uO[j].xy;
           s.xy = mix(p, variation(int(uO[j].z), p), uO[j].w);
           s.z = mix(s.z, float(j)/3., .5);
         }
@@ -247,7 +247,7 @@ void main(){
           float x = c.x - .25, q = x*x + c.y*c.y;
           if (q*(q + x) < .25*c.y*c.y || (c.x + 1.)*(c.x + 1.) + c.y*c.y < .0625) continue;
           int i = 0; for (; i < 500; i++) { z = sq(z, c); if (dot(z,z) > 16.) break; }
-          if (i > 14 && i < 500) { s = vec4(c, c); break; }
+          if (float(i) > uLong && i < 500) { s = vec4(c, c); break; }
         }
         outColor = s;
       }`,

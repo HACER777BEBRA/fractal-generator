@@ -42,7 +42,7 @@ window.createZoom = function (E) {
   }
   function setOrbit(s, x, y) {
     const { f, orbit } = s;
-    if (f.julia) orbit.len = [computeOrbit(f, 0, x, y, ...f.julia), computeOrbit(f, 1, 0, 0, ...f.julia)];
+    if (f.julia) { const c = ['re', 'im'].map((k, i) => s.knob(k, f.julia[i])); orbit.len = [computeOrbit(f, 0, x, y, ...c), computeOrbit(f, 1, 0, 0, ...c)]; }
     else orbit.len = [computeOrbit(f, 0, 0, 0, x, y), computeOrbit(f, 1, 0, 0, x, y)];
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, orbit.tex);
@@ -63,6 +63,7 @@ window.createZoom = function (E) {
     if (p.u.uCenter) gl.uniform2f(p.u.uCenter, center[0], center[1]);
     gl.uniform2f(p.u.uOffset, view.off[0], view.off[1]);
     gl.uniformMatrix2fv(p.u.uView, false, [c, n, -n, c]);
+    for (const { key, def } of f.knobs) if (p.u[key]) gl.uniform1f(p.u[key], s.knob(key, def));
     if (p.u.uMaxIter) gl.uniform1i(p.u.uMaxIter, iterations(f, view.size));
     if (f.deep) { bind(p, 'uOrbit', 0, s.orbit.tex); gl.uniform2i(p.u.uOrbitLen, ...s.orbit.len); }
     draw();
@@ -150,7 +151,7 @@ window.createZoom = function (E) {
     const size = f.height * Math.pow(2, -s.zoom);
     const k = Math.pow(size / f.height, 1.5); // цель плавно приходит в центр
     return {
-      size, angle: s.spin * s.age,
+      size, angle: s.turn,
       off: [(f.home[0] - goal.center[0]) * k, (f.home[1] - goal.center[1]) * k],
     };
   }
@@ -186,6 +187,7 @@ window.createZoom = function (E) {
   }
 
   function advance(s, dt, speed) {
+    s.turn += s.spin * dt;
     const ramp = Math.min(1, s.age / 5); // сначала даём рассмотреть фрактал целиком
     s.velocity = s.zoom >= s.depth ? 0 : s.rate * speed * ramp * ramp * (3 - 2 * ramp);
     s.zoom = Math.min(s.depth, s.zoom + s.velocity * dt);

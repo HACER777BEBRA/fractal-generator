@@ -42,6 +42,10 @@ window.createUI = function (app) {
     if (s.sim) return s.sim.facts ? s.sim.facts() : [];
     const zoom = Math.pow(2, s.zoom), [x, y] = s.goal.center, digits = Math.min(14, 3 + Math.ceil(s.zoom * 0.302));
     const list = [`Увеличение: ×${power(zoom)}`, `Точка: ${x.toFixed(digits)} ${y < 0 ? '−' : '+'} ${Math.abs(y).toFixed(digits)}i`.replace('-', '−')];
+    if ('re' in s.pinned || 'im' in s.pinned) {
+      const [re, im] = ['re', 'im'].map((k) => app.knob(k)), n = (v) => ru(Math.abs(v), 3);
+      list.push(`Константа сейчас: ${re < 0 ? '−' : ''}${n(re)} ${im < 0 ? '−' : '+'} ${n(im)}i`);
+    }
     if (s.f.deep) list.push(`До ${ru(app.iterations())} повторений формулы в каждом пикселе`);
     const big = scaleText(zoom);
     if (big) list.push(big);
@@ -84,13 +88,13 @@ window.createUI = function (app) {
   }
 
   // ---------- Выдвижные списки: избранное и музыка ----------
-  const sheets = { favorites: [$('favorites'), $('b-list')], music: [$('music'), $('b-music')] };
-  function closeSheets() { for (const [sheet, button] of Object.values(sheets)) { sheet.hidden = true; button.setAttribute('aria-expanded', false); } }
+  const sheets = { tune: [$('tune'), $('b-tune')], favorites: [$('favorites'), $('b-list')], music: [$('music'), $('b-music')] };
+  function closeSheets() { for (const [sheet, button] of Object.values(sheets)) { sheet.hidden = true; button.setAttribute('aria-expanded', false); } app.configure({ hold: false }); }
   function toggleSheet(name) {
     const [sheet, button] = sheets[name], open = sheet.hidden;
     closeSheets();
     if (!open) return;
-    if (name === 'favorites') fillFavorites(); else fillMusic();
+    if (name === 'favorites') fillFavorites(); else if (name === 'music') fillMusic(); else { fillTune(); app.configure({ hold: true }); }
     sheet.hidden = false; button.setAttribute('aria-expanded', true); awake();
   }
 
@@ -141,6 +145,51 @@ window.createUI = function (app) {
   $('m-stop').onclick = () => { app.audio.stop(); fillMusic(); };
   addEventListener('dragover', (e) => e.preventDefault());
   addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) listen(() => app.audio.file(f)); });
+
+  // ---------- Параметры построения ----------
+  const COMMON = [{ key: 'phase', label: 'Сдвиг цвета', min: 0, max: 1 }, { key: 'tempo', label: 'Темп', min: 0.25, max: 2.5, show: (v) => `×${ru(v, 2)}` }];
+  const FRACTAL = [{ key: 'density', label: 'Частота полос', min: 0.05, max: 0.8 }, { key: 'spin', label: 'Вращение', min: -0.08, max: 0.08 }];
+  let rows = [], tuneFor = null;
+  const seed = $('seed');
+  for (const [i, colors] of app.COLORS.entries()) {
+    const b = el('button'); b.style.background = `linear-gradient(90deg, ${colors.slice(1, 5).join(', ')})`; b.setAttribute('aria-label', `Палитра ${i + 1}`);
+    b.onclick = () => { app.setPalette(i); updateTune(); }; $('colors').append(b);
+  }
+  function makeRow(k) {
+    const row = el('div', '', 'row'), label = el('label', k.label), names = k.names || app.scene.names[k.key];
+    const input = el(names ? 'select' : 'input'), out = names ? null : el('output');
+    input.id = `k-${k.key}`; label.htmlFor = input.id;
+    if (names) names.forEach((t, i) => input.append(new Option(t, i)));
+    else Object.assign(input, { type: 'range', min: k.min, max: k.max, step: k.step || (k.int ? 1 : (k.max - k.min) / 1000) });
+    const text = (v) => (k.show ? k.show(v) : k.int ? ru(Math.round(v)) : `${Math.round((v - k.min) / (k.max - k.min) * 100)} %`);
+    let held = false;
+    input.oninput = () => { if (k.fresh && app.paused) pause(); app.setKnob(k.key, +input.value, k.fresh); if (out) out.textContent = text(+input.value); };
+    input.onpointerdown = () => { held = true; };
+    input.onpointerup = input.onpointercancel = () => { held = false; if (!names) input.blur(); };
+    row.append(label, input, ...(out ? [out] : []));
+    rows.push(() => { // то, что сцена меняет сама, движется и здесь
+      const v = app.knob(k.key); if (held || v === undefined) return;
+      if (+input.value !== v) input.value = v;
+      if (out) { const t = text(Math.min(k.max, Math.max(k.min, v))); if (out.textContent !== t) out.textContent = t; }
+    });
+    return row;
+  }
+  function fillTune() {
+    const { f, sim } = app.scene;
+    if (tuneFor !== f) { tuneFor = f; rows = []; $('knobs').replaceChildren(...[...f.knobs, ...COMMON, ...(sim ? [] : FRACTAL)].map(makeRow)); }
+    updateTune();
+  }
+  function updateTune() {
+    if (document.activeElement !== seed) seed.value = app.number;
+    [...$('colors').children].forEach((b, i) => b.setAttribute('aria-pressed', i === app.scene.paletteIndex));
+    rows.forEach((update) => update());
+  }
+  const setSeed = (n) => { if (app.paused) pause(); app.setNumber(n); };
+  seed.oninput = () => { seed.value = seed.value.replace(/\D/g, '').slice(0, 10); };
+  seed.onchange = () => { if (seed.value) setSeed(Math.min(2 ** 32 - 1, +seed.value)); seed.value = app.number; };
+  seed.onkeydown = (e) => { if (e.key === 'Enter') seed.blur(); };
+  $('dice').onclick = (e) => { setSeed(Math.floor(Math.random() * 2 ** 32)); updateTune(); if (e.detail) e.currentTarget.blur(); };
+  $('reset').onclick = (e) => { if (app.paused) pause(); app.resetKnobs(); if (e.detail) e.currentTarget.blur(); };
 
   // ---------- Меню слева: поиск, превью, настройки ----------
   const plain = (t) => t.toLowerCase().replace(/ё/g, 'е');
@@ -222,7 +271,7 @@ window.createUI = function (app) {
   function pause() { app.togglePause(); $('b-pause').textContent = app.paused ? 'Продолжить' : 'Пауза'; }
   function next() { if (app.paused) pause(); app.next(); }
   const actions = {
-    'b-info': () => setInfo(!infoOn), 'b-save': saveFavorite, 'b-list': () => toggleSheet('favorites'), 'b-music': () => toggleSheet('music'),
+    'b-info': () => setInfo(!infoOn), 'b-save': saveFavorite, 'b-list': () => toggleSheet('favorites'), 'b-tune': () => toggleSheet('tune'), 'b-music': () => toggleSheet('music'),
     'b-pause': pause, 'b-next': next, 'b-full': fullscreen,
   };
   for (const id in actions) $(id).onclick = (e) => { actions[id](); if (e.detail) e.currentTarget.blur(); }; // чтобы пробел не нажимал кнопку повторно
@@ -230,7 +279,7 @@ window.createUI = function (app) {
   let idle = 0;
   function awake() {
     body.classList.remove('idle'); clearTimeout(idle);
-    idle = setTimeout(() => { if (!menuOn && $('favorites').hidden && $('music').hidden && !$('bar').matches(':hover, :focus-within') && !$('b-menu').matches(':hover, :focus-visible')) body.classList.add('idle'); }, 2800);
+    idle = setTimeout(() => { if (!menuOn && Object.values(sheets).every(([sheet]) => sheet.hidden) && !$('bar').matches(':hover, :focus-within') && !$('b-menu').matches(':hover, :focus-visible')) body.classList.add('idle'); }, 2800);
   }
   body.classList.add('idle');
   if (!quiet) {
@@ -239,12 +288,13 @@ window.createUI = function (app) {
     app.canvas.addEventListener('click', () => { closeSheets(); if (menuOn) setMenu(false); });
     app.canvas.addEventListener('dblclick', fullscreen);
     const keys = {
-      Space: next, ArrowRight: next, KeyI: actions['b-info'], KeyS: saveFavorite, KeyL: actions['b-list'], KeyM: actions['b-music'], KeyP: pause, KeyF: fullscreen,
+      Space: next, ArrowRight: next, KeyI: actions['b-info'], KeyS: saveFavorite, KeyL: actions['b-list'], KeyM: actions['b-music'], KeyG: actions['b-tune'], KeyP: pause, KeyF: fullscreen,
       KeyC: () => app.nextPalette(), ArrowUp: () => app.faster(1.25), ArrowDown: () => app.faster(0.8), Escape: () => { closeSheets(); if (menuOn) setMenu(false); }, Slash: () => setMenu(!menuOn),
     };
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey || !keys[e.code]) return;
-      if (e.target === find && e.code !== 'Escape') return; // в поиске клавиши печатают
+      if ((e.target === find || e.target === seed || e.target.closest('select')) && e.code !== 'Escape') return; // здесь клавиши печатают
+      if (e.target.type === 'range' && e.code.startsWith('Arrow')) return; // стрелки двигают ползунок
       if (e.code === 'Space' && e.target.closest('button, input')) return; // пробел на кнопке нажимает её
       if (e.repeat && !e.code.startsWith('Arrow')) return;
       e.preventDefault(); keys[e.code]();
@@ -253,11 +303,12 @@ window.createUI = function (app) {
 
   let lastTick = 0;
   return {
-    sceneChanged() { updateCaption(); if (menuOn) markCurrent(); showCaption(); if (infoOn) { if (!panel.classList.contains('on')) setInfo(true); else fillInfo(); } },
+    sceneChanged() { updateCaption(); if (menuOn) markCurrent(); if (!$('tune').hidden) fillTune(); showCaption(); if (infoOn) { if (!panel.classList.contains('on')) setInfo(true); else fillInfo(); } },
     tick(now) {
       if (now - lastTick < 200) return;
       lastTick = now; updateCaption();
       if (infoOn) updateLive();
+      if (!$('tune').hidden) updateTune();
     },
   };
 };

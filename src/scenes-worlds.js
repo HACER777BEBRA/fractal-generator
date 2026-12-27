@@ -12,7 +12,7 @@
       return .25*abs(p.y)/s;
     }`,
     pilot(s) {
-      const m = 1.02 + s.rand() * 0.1, fold = (v) => { v = 0.5 * v + 0.5; return 2 * (v - Math.floor(v)) - 1; };
+      const m = s.knob('uMorph', 1.02 + s.rand() * 0.1), fold = (v) => { v = 0.5 * v + 0.5; return 2 * (v - Math.floor(v)) - 1; };
       const de = ([x, y, z]) => {
         let c = 1;
         for (let i = 0; i < 8; i++) { x = fold(x); y = fold(y); z = fold(z); const k = m / (x * x + y * y + z * z); x *= k; y *= k; z *= k; c *= k; }
@@ -104,7 +104,7 @@ float h1(ivec2 p){ uint n = uint(p.x)*374761393u + uint(p.y)*668265263u; n = (n 
 vec3 vn(vec2 p){ vec2 i = floor(p), f = p - i, u = f*f*(3. - 2.*f), du = 6.*f*(1. - f); ivec2 k = ivec2(i); float a = h1(k), b = h1(k + ivec2(1,0)), c = h1(k + ivec2(0,1)), d = h1(k + 1);
   return vec3(a + (b - a)*u.x + (c - a)*u.y + (a - b - c + d)*u.x*u.y, du*(vec2(b - a, c - a) + (a - b - c + d)*u.yx)); }
 float land(vec2 p, int o){ float a = 0., b = 1.; vec2 d = vec2(0); for (int i = 0; i < o; i++) { vec3 n = vn(p); d += n.yz; a += b*n.x/(1. + dot(d,d)); b *= .5; p = vec2(1.6*p.x + 1.2*p.y, -1.2*p.x + 1.6*p.y); } return a; }
-float H(vec2 p, int o){ return land(p, o)*1.15; }
+float H(vec2 p, int o){ return land(p, o)*uHigh; }
 float cloudy(vec2 p){ return vn(p).x*.5 + vn(p*2.1 + 3.).x*.27 + vn(p*4.3 + 7.).x*.14 + vn(p*8.7).x*.08; }
 void main(){
   vec2 uv = (gl_FragCoord.xy + uJitter - .5*uRes)/uRes.y; vec3 rd = normalize(uRot*vec3(uv*uFov, 1.)); const float far = 26.; float t = .02, px = uFov/uRes.y; bool hit = false;
@@ -127,7 +127,7 @@ void main(){
 }`,
     pilot(s) {
       let x = s.rand() * 400 + 50, z = s.rand() * 400 + 50, a = s.rand() * 6.28, y = 0, n = 0, way = 0;
-      const h = (u, v) => land(u, v, 7) * 1.15, p = { fov: 1.2 }, bend = s.rand() * 6.28;
+      const h = (u, v) => land(u, v, 7) * high, high = s.knob('uHigh', 1.15), p = { fov: 1.2 }, bend = s.rand() * 6.28;
       const top = () => { let m = 0; for (let k = 0; k < 7; k++) m = Math.max(m, h(x + Math.cos(a) * k * 0.13, z + Math.sin(a) * k * 0.13)); return m + 0.34; };
       // Солнце впереди и сбоку, чтобы склоны были рельефными
       p.morph = a + (s.rand() < 0.5 ? -1 : 1) * (0.7 + s.rand() * 0.6); y = top();
@@ -217,7 +217,7 @@ void main(){ int id = gl_VertexID/6, k = gl_VertexID % 6, n = int(uSeg), i = id 
     curve: 'vec4 curve(int i, float u, out float hue){ vec4 a = texel(i*2), b = texel(i*2 + 1), q = normalize(mix(a, b, u)); hue = .12 + .16*q.x + .13*q.y + .1*q.z; return q; }',
     turn: (t, g) => [t * 0.17 * g, t * 0.11, 0.6 + 0.5 * Math.sin(t * 0.09), t * 0.05],
     make(s) {
-      const k = Math.floor(s.rand() * 5), { v, points } = polytope(k), lines = points.length / 2;
+      const k = s.knob('kind', Math.floor(s.rand() * 5), ['5-ячейник', 'тессеракт', '16-ячейник', '24-ячейник', '600-ячейник']), { v, points } = polytope(k), lines = points.length / 2;
       const name = ['5-ячейник — четырёхмерный тетраэдр', 'тессеракт — четырёхмерный куб', '16-ячейник — четырёхмерный октаэдр', '24-ячейник — в 3D у него нет родни', '600-ячейник — четырёхмерный икосаэдр'][k];
       return { lines, points, dist: [5, 6, 5.4, 6.6, 7][k], most: [0.035, 0.03, 0.032, 0.022, 0.012][k], wide: [0.075, 0.06, 0.07, 0.04, 0.018][k], gain: [2.6, 2.4, 2.4, 1.7, 0.85][k], facts: [name, `вершин ${v.length}, рёбер ${lines}`] };
     },
@@ -229,7 +229,7 @@ void main(){ int id = gl_VertexID/6, k = gl_VertexID % 6, n = int(uSeg), i = id 
       vec4 curve(int i, float u, out float hue){ int r = i % 3; float m = uCount/3., f = float(i/3)/m, lat = .5*(r == 0 ? uRing.x : r == 1 ? uRing.y : uRing.z), a = f*6.2831853*.86 + .25*sin(uTime*.13 + float(r)), b = u*6.2831853;
         hue = .42*f + .2*float(r); return vec4(cos(lat)*cos(a + b), cos(lat)*sin(a + b), sin(lat)*cos(b), sin(lat)*sin(b)); }`,
     turn: (t, g) => [0.5 * Math.sin(t * 0.08) * g, t * 0.09, 0.35 * Math.sin(t * 0.07 + 1), 0],
-    make: (s) => ({ lines: 150, points: [], wide: 0.013, gain: 0.55, facts: ['150 окружностей, и любые две сцеплены ровно один раз'],
+    make: (s) => ({ lines: s.knob('lines', 150), points: [], wide: 0.013, gain: 0.55, facts: [`${s.knob('lines', 150)} окружностей, и любые две сцеплены ровно один раз`],
       extra: { get uRing() { const t = s.age * 0.09, a = s.seed[0]; return [0.75 + 0.3 * Math.sin(t + a), 1.45 + 0.3 * Math.sin(t * 1.3 + a), 2.15 + 0.3 * Math.sin(t * 0.8 + a * 2)]; } } }),
   });
 })();

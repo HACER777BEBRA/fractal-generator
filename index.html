@@ -57,6 +57,24 @@
   .choices button:hover { background: rgba(255, 255, 255, .1); }
   .choices small { display: block; font-size: 13px; color: var(--dim); }
 
+  #tune { width: min(400px, calc(100vw - 40px)); padding: 14px 18px 12px; font-size: 14px; }
+  #tune .row { display: grid; grid-template-columns: 142px minmax(0, 1fr) 58px; align-items: center; gap: 12px; min-height: 34px; line-height: 1.25; }
+  #tune .row > :first-child { margin: 0; color: var(--dim); cursor: default; }
+  #tune input[type="range"] { width: 100%; margin: 0; accent-color: #fff; cursor: pointer; }
+  #tune output { text-align: right; font-variant-numeric: tabular-nums; }
+  #tune .row:has(button#dice) { grid-template-columns: 142px minmax(0, 1fr) auto; }
+  #tune select, #colors { grid-column: 2 / -1; }
+  #seed, #tune select { min-width: 0; box-sizing: border-box; padding: 4px 9px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, .1); color: inherit; font: inherit; font-variant-numeric: tabular-nums; }
+  #tune option { background: #14151c; }
+  #dice, #reset { padding: 4px 10px; border-radius: 6px; }
+  #reset { margin: 6px 0 0 -10px; color: var(--dim); }
+  #dice:hover, #reset:hover { background: rgba(255, 255, 255, .13); color: #fff; }
+  #colors { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
+  #colors button { height: 20px; border-radius: 4px; }
+  #colors button[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff; }
+
+  @media (max-width: 520px) { #tune .row, #tune .row:has(button#dice) { grid-template-columns: 104px minmax(0, 1fr) auto; } }
+
   #b-menu { position: fixed; left: 20px; top: 18px; padding: 10px 16px; border-radius: 10px; background: var(--glass); font-size: 14px; transition: opacity .4s; }
   #b-menu:hover { background: rgba(40, 42, 52, .85); }
   body.idle #b-menu, body.menu #b-menu { opacity: 0; pointer-events: none; }
@@ -136,6 +154,13 @@
   <div id="fav-grid"></div>
 </section>
 
+<section id="tune" class="sheet" aria-label="Параметры" hidden>
+  <div class="row"><label for="seed">Сид</label><input id="seed" inputmode="numeric" autocomplete="off" spellcheck="false"><button id="dice">Случайный</button></div>
+  <div class="row"><span>Палитра</span><div id="colors"></div></div>
+  <div id="knobs"></div>
+  <button id="reset">Вернуть как было</button>
+</section>
+
 <section id="music" class="sheet" aria-label="Музыка" hidden>
   <h2>Реакция на музыку</h2>
   <p id="music-state"></p>
@@ -151,6 +176,7 @@
     <button id="b-info" aria-pressed="false" title="Клавиша I">Что это?</button>
     <button id="b-save" title="Клавиша S">Сохранить</button>
     <button id="b-list" aria-expanded="false" title="Клавиша L">Избранное</button>
+    <button id="b-tune" aria-expanded="false" title="Клавиша G">Параметры</button>
     <button id="b-music" aria-expanded="false" title="Клавиша M">Музыка</button>
     <button id="b-pause" title="Клавиша P">Пауза</button>
     <button id="b-next" title="Пробел">Дальше</button>
@@ -183,6 +209,7 @@
 <script src="src/scenes-micro.js"></script>
 <script src="src/scenes-city.js"></script>
 <script src="src/info.js"></script>
+<script src="src/knobs.js"></script>
 <script src="src/engine.js"></script>
 <script src="src/zoom.js"></script>
 <script src="src/audio.js"></script>

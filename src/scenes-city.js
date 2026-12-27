@@ -11,7 +11,7 @@ float exit_(vec3 p){ if (RAY == vec3(0)) return 9.; vec2 r = RAY.xz + vec2(equal
 float box(vec3 p, vec3 b){ vec3 q = abs(p) - b; return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.); }
 `;
   space('night-city', 'Ночной город', { group: 'city', duration: 52, march: solid(TOWERS + `
-float tall(vec2 i){ vec3 h = hash3(vec3(i, 5.)); float mid = .5 + .5*noise(vec3(i*.16, 3.)); return .35 + 1.1*h.x*h.x + 3.*pow(h.y, 5.)*(.6 + mid) + 1.1*mid*mid*h.z; }
+float tall(vec2 i){ vec3 h = hash3(vec3(i, 5.)); float mid = .5 + .5*noise(vec3(i*.16, 3.)); return uTall*(.35 + 1.1*h.x*h.x + 3.*pow(h.y, 5.)*(.6 + mid) + 1.1*mid*mid*h.z); }
 float map(vec3 p){ vec2 i = floor(p.xz); vec3 q = vec3(fract(p.x) - .5, p.y, fract(p.z) - .5); float d = p.y; if (p.y > 5.2) return p.y - 5.; vec3 h = hash3(vec3(i, 5.)), g = hash3(vec3(i, 6.)); float H = tall(i);
   vec2 w = .3 + .08*g.xy; float b = box(q - vec3(0., H*.36, 0.), vec3(w.x, H*.36, w.y)); b = min(b, box(q - vec3(0., H*.44, 0.), vec3(w.x*.78, H*.44, w.y*.78))); b = min(b, box(q - vec3(0., H*.5, 0.), vec3(w.x*.5, H*.5, w.y*.55)));
   if (H > 2.4) b = min(b, max(length(q.xz) - .012, q.y - H - .5)); info = vec4(i, H, h.z); return min(min(d, b), exit_(p)); }
@@ -22,7 +22,7 @@ vec3 lamps(vec3 p, float t){ // улицы сверху: фонари и маш�
 vec3 sky(vec3 rd){ float y = max(rd.y, 0.); vec3 c = mix(bright(uPhase + .42)*.13, palette(uPhase + .04)*.05, smoothstep(0., .35, y)); vec3 k = rd*140., i = floor(k), h = hash3(i); if (h.z < .012) c += .4*h.x*smoothstep(.35, .1, length(k - i - .5))*smoothstep(.1, .35, y); vec3 M = normalize(vec3(.35, .33, 1.)); c += vec3(1.,.95,.85)*(smoothstep(.9988, .9991, dot(rd, M))*.8 + .05*pow(max(dot(rd, M), 0.), 90.)); return c; }
 vec3 shade(vec3 p, vec3 N, vec3 rd, float t, float ao){ map(p - N*.002); vec4 b = info; vec3 amb = palette(uPhase + .06)*.05 + .004; if (p.y < .004) return amb*ao + lamps(p, t);
   float street = exp(-p.y*3.2); vec3 c = palette(uPhase + .1 + .2*b.w)*(.05*max(dot(N, normalize(vec3(.35,.33,1.))), 0.) + .03*ao) + amb*.5 + bright(uPhase + .42)*.3*street*ao; float top = step(.5, N.y);
-  if (top < .5) { float u = abs(N.x) > .5 ? p.z : p.x; vec2 n = vec2(24., 19.), q = vec2(u, p.y)*n, i = floor(q), f = fract(q); vec3 h = hash3(vec3(i.x + 131.*(b.x + (abs(N.x) > .5 ? 17. : 0.)), i.y, b.y)), fl = hash3(vec3(i.y, b.xy)); float lit = step(h.x, .28 + .35*b.w*step(fl.x, .5)), fade = smoothstep(12., 5., t);
+  if (top < .5) { float u = abs(N.x) > .5 ? p.z : p.x; vec2 n = vec2(24., 19.), q = vec2(u, p.y)*n, i = floor(q), f = fract(q); vec3 h = hash3(vec3(i.x + 131.*(b.x + (abs(N.x) > .5 ? 17. : 0.)), i.y, b.y)), fl = hash3(vec3(i.y, b.xy)); float lit = step(h.x, uLights + .35*b.w*step(fl.x, .5)), fade = smoothstep(12., 5., t);
       lit *= step(.03, fract(h.y*7. + uTime*.012)); float pane = smoothstep(.12, .2, f.x)*smoothstep(.9, .8, f.x)*smoothstep(.18, .28, f.y)*smoothstep(.86, .76, f.y); vec3 warm = mix(vec3(1.,.72,.38), bright(uPhase + .3 + .4*h.z), .55); c += warm*mix(.3*(.3 + .5*b.w), lit*pane*(.4 + 1.3*h.y*h.y), fade); }
   else { vec2 e = abs(fract(p.xz) - .5); c += bright(uPhase + .55 + .4*b.w)*.16*smoothstep(.02, .0, abs(max(e.x, e.y) - .27))*step(b.w, .35); }
   if (b.z > 2.4 && p.y > b.z + .42) c += vec3(1.,.08,.04)*3.*step(.5, fract(uTime*.6 + b.w)); return c; }
@@ -40,7 +40,7 @@ vec3 air(vec3 c, vec3 rd, float t){ float f = exp(-t*t*.009); return mix(bright(
   // --- Растущий город: дома поднимаются волнами ----------------------------------------------------------------
   space('grow-city', 'Растущий город', { group: 'city', duration: 50, march: solid(TOWERS + `
 float tall(vec2 i, out float age){ vec3 h = hash3(vec3(i, 15.)); float r = length(i + .5), at = uTime + 1.5 - r*.95 - h.x*4., cyc = floor(at/34.); age = at - cyc*34.; vec3 g = hash3(vec3(i, 20. + cyc)); float k = smoothstep(0., 3.5, age), core = exp(-r*r*.006); k += .12*sin(min(age, 5.)*3.)*exp(-age*1.2)*step(.5, age); k *= 1. - smoothstep(31.5, 34., age); if (cyc < 0.) k = 0.;
-  float H = g.x < .16 ? .06 : .25 + g.y*.9 + 3.6*pow(g.z, 3.)*core; return max(H*k, .02); }
+  float H = g.x < .16 ? .06 : .25 + g.y*.9 + 3.6*pow(g.z, 3.)*core; return max(H*k*uTall, .02); }
 float map(vec3 p){ vec2 i = floor(p.xz); if (p.y > 5.4) return p.y - 5.1; vec3 q = vec3(fract(p.x) - .5, p.y, fract(p.z) - .5); vec3 g = hash3(vec3(i, 6.)); float age, H = tall(i, age), w = .36 + .05*g.x, b; info = vec4(i, H, g.y); b = box(q - vec3(0., H*.5 - .5, 0.), vec3(w, H*.5 + .5, w) - .02) - .02;
   if (g.z < .4) b = min(b, box(q - vec3(0., H*.62, 0.), vec3(w*.62, H*.62, w*.62) - .015) - .015); else if (g.z < .55 && H > .3) b = min(b, max(length(q.xz) - w*.7*clamp((H*1.45 - q.y)/(H*.45), 0., 1.), max(H - .02 - q.y, q.y - H*1.4))*.7); else if (g.z < .7) b = max(b, -(length(q.xz) - w*.55 + 0.*q.y)*1. - (q.y < H*.35 ? 9. : 0.)); return min(min(p.y, b), exit_(p)); }
 vec3 sky(vec3 rd){ return mix(palette(uPhase + .5)*.35 + .03, bright(uPhase + .45)*.2, .4); }
@@ -77,7 +77,7 @@ vec3 shade(vec3 p, vec3 N, vec3 rd, float t, float ao){ map(p); float m = mat_, 
   vec3 L = SUN(); vec3 sun = beam(p + N*.01); float vis = 1.; if (dot(sun, sun) > .001) { float s = .05; for (int i = 0; i < 16; i++) { float d = map(p + N*.02 + L*s); if (d < .004) { vis = 0.; break; } s += max(d, .03); if (p.x + L.x*s > SIDE - .14) break; } }
   vec3 fill = mix(vec3(.5,.6,.8), bright(uPhase + .45), .5); vec3 c = a*(sun*max(dot(N, L), 0.)*2.6*vis + fill*ao*(.26 + .24*max(dot(N, -rd), 0.) + .22*max(N.x, 0.) + .1*N.y)); // свечи у колонн
   vec3 lamp = vec3(sign(p.x)*W, 1.55, (id + (z > 0. ? .5 : -.5))*2.*B); lamp.x -= sign(p.x)*.3; vec3 l = lamp - p; float r2 = dot(l, l); c += a*vec3(1.,.6,.28)*max(dot(N, l)/sqrt(r2), 0.)*.3/(r2 + .06)*(.9 + .1*sin(uTime*9. + id*3.)); if (m > 2.5) { vec3 r = reflect(rd, N); c += .1*bright(uPhase + .4)*pow(max(r.z, 0.), 2.)*.3; } return c; }
-vec3 air(vec3 c, vec3 rd, float t){ float n = 22., len = min(t, 13.), s = len*dither()/n; vec3 g = vec3(0); for (int i = 0; i < 22; i++) { g += beam(uCam + rd*s); s += len/n; } c = mix(palette(uPhase + .45)*.12 + bright(uPhase + .4)*.1, c, exp(-pow(t*.06, 1.7))); return c + g*len/n*.13*(1. + .8*uBass); }`, { far: '30.', steps: 130, safe: '.75', ao: '.04' }),
+vec3 air(vec3 c, vec3 rd, float t){ float n = 22., len = min(t, 13.), s = len*dither()/n; vec3 g = vec3(0); for (int i = 0; i < 22; i++) { g += beam(uCam + rd*s); s += len/n; } c = mix(palette(uPhase + .45)*.12 + bright(uPhase + .4)*.1, c, exp(-pow(t*.06, 1.7))); return c + g*len/n*uBeams*(1. + .8*uBass); }`, { far: '30.', steps: 130, safe: '.75', ao: '.04' }),
     pilot(s) {
       const a = s.rand() * 6.28, z0 = Math.floor(s.rand() * 90) * 2.1, p = { fov: 1.45, facts: () => ['рёбра свода — линии, где пересекаются два ряда арок', 'цвет пятен на полу посчитан через сами витражи'] };
       p.step = (t) => { const y = 1.35 + 0.5 * Math.sin(t * 0.08 + a), x = 0.45 * Math.sin(t * 0.07 + a); p.cam = [x, y, z0 + t * 0.32]; p.rot = frameOf(V.norm([0.3 + 0.38 * Math.sin(t * 0.11 + a), 0.2 + 0.2 * Math.sin(t * 0.1), 1]), [0.05 * Math.sin(t * 0.1), 1, 0]).mat; };
@@ -86,7 +86,9 @@ vec3 air(vec3 c, vec3 rd, float t){ float n = 22., len = min(t, 13.), s = len*di
 
   // --- Бесконечная лестница -------------------------------------------------------------------------------------------
   space('stairwell', 'Бесконечная лестница', { group: 'city', duration: 50, march: solid(`
-const float P = 1.7, NS = 26.; float mat_; // P — высота витка, NS — ступеней на виток
+#define P uPitch
+#define NS uSteps
+float mat_; // P — высота витка, NS — ступеней на виток
 float map(vec3 p){ float r = length(p.xz), a = atan(p.z, p.x)/6.2831853, da = 1./NS, k = floor(a/da), ac = a - (k + .5)*da, y = p.y - a*P; float R1 = .95, R2 = 2.05; mat_ = 0.;
   float ys = p.y - (k + .5)*da*P; ys = mod(ys + P*.5, P) - P*.5; float yh = mod(y + P*.5, P) - P*.5; // ступень и ровный уклон
   float d = max(abs(ys + .05) - .045, max(R1 - r, r - R2 - .1)); d = max(d, -9.); float un = max(abs(yh + .17) - .07, max(R1 - r, r - R2 - .1))*.8; if (un < d) { d = un; mat_ = 1.; }
@@ -103,7 +105,7 @@ vec3 air(vec3 c, vec3 rd, float t){ return mix(bright(uPhase + .42)*.32 + palett
     pilot(s) {
       const a0 = s.rand() * 6.28, w = s.rand() < 0.5 ? -1 : 1, down = s.rand() < 0.75 ? -1 : 1, p = { fov: 1.35 }; let y = 0;
       p.step = (t) => { y = down * t * 0.3; const a = a0 + w * t * 0.11, o = 0.3 + 0.18 * Math.sin(t * 0.09); p.cam = [Math.cos(a) * o, y, Math.sin(a) * o]; const tilt = 0.3 + 0.24 * Math.sin(t * 0.07 + a0); p.rot = frameOf(V.norm([-Math.cos(a + 0.6) * tilt, down, -Math.sin(a + 0.6) * tilt]), [Math.cos(a * 1.4), 0, Math.sin(a * 1.4)]).mat; };
-      p.step(0); p.facts = () => [`пройдено ступеней: ${Math.floor(Math.abs(y) / 1.7 * 26).toLocaleString('ru')}`, 'конца у лестницы нет: формула повторяет виток за витком']; return p;
+      p.step(0); p.facts = () => [`пройдено ступеней: ${Math.floor(Math.abs(y) / s.knob('uPitch', 1.7) * s.knob('uSteps', 26)).toLocaleString('ru')}`, 'конца у лестницы нет: формула повторяет виток за витком']; return p;
     } });
 
   // --- Дворец на воде: аркады по колено в зеркальной воде --------------------------------------------------------------
@@ -114,7 +116,7 @@ float hole(float u, float y){ float a = abs(mod(u + 1., 2.) - 1.), b = abs(mod(u
   float big = y < 1.45 ? a - .79 : length(vec2(a, y - 1.45)) - .79; float small = max(y < 3. ? b - .165 : length(vec2(b, y - 3.)) - .165, max(2.58 - y, a - .8)); return min(big, small); }
 vec2 cellOf(vec3 p){ return floor((p.xz + 1.)*.5); }
 vec3 lampAt(vec2 c){ vec3 h = hash3(vec3(c, 31.)); return vec3(c.x*2. + (h.y < .5 ? -.55 : .55) + .06*sin(uTime*.4 + h.z*6.), .1 + .012*sin(uTime*1.3 + h.z*20.), c.y*2. + (h.z - .5)*.9); }
-float lit(vec2 c){ return step(hash3(vec3(c, 31.)).x, .5); }
+float lit(vec2 c){ return step(hash3(vec3(c, 31.)).x, uLamps); }
 float stone(vec3 p){ vec2 w = vec2(abs(mod(p.x, 2.) - 1.), abs(mod(p.z + 1., 4.) - 2.)), v = vec2(w.x, abs(mod(p.z, 2.) - 1.)); // поперечные стены вдвое реже
   float d = min(max(w.x - .1, -hole(p.z, p.y)), max(w.y - .1, -hole(p.x, p.y))); // w — расстояние до стен
   float n = min(w.x, w.y), m = max(v.x, v.y); d = min(d, max(n - .15, abs(p.y - 2.44) - .035)); d = min(d, max(n - .17, abs(p.y - 3.62) - .05)); d = max(d, p.y - 3.67);
@@ -134,7 +136,7 @@ vec3 wallLight(vec3 p, vec3 N, vec3 rd, float ao){ vec2 c = cellOf(p + N*.03); v
 vec3 lampGlow(vec3 p){ return mix(vec3(1.,.62,.25), bright(uPhase + .6), .25)*(1.9 + 1.8*uBass); }
 vec3 shade(vec3 p, vec3 N, vec3 rd, float t, float ao){ bool water = p.y < solids(p); float F = 1., s = 0., lamp = mat_; vec3 W = vec3(0,1,0), R = rd, q = p, M = N, col = vec3(0); bool hit = true;
   if (water) { float k = 1./(1. + t*t*.06), e = .02, T = uTime*.35; vec2 u = p.xz, g = vec2(0); // рябь: наклон поверхности воды
-    for (int i = 0; i < 3; i++) { vec2 o = u + vec2(i == 1, i == 2)*e; float n = noise(vec3(o*2.6, T)) + .3*noise(vec3(o*8., T*2.)); if (i == 0) g -= n; else if (i == 1) g.x += n; else g.y += n; } W = vec3(-g.x/e*.007*k, 1., -g.y/e*.007*k);
+    for (int i = 0; i < 3; i++) { vec2 o = u + vec2(i == 1, i == 2)*e; float n = noise(vec3(o*2.6, T)) + .3*noise(vec3(o*8., T*2.)); if (i == 0) g -= n; else if (i == 1) g.x += n; else g.y += n; } W = vec3(-g.x/e*uRipple*.007*k, 1., -g.y/e*uRipple*.007*k);
     vec2 c = cellOf(p); if (lit(c) > .5) { vec2 o = u - lampAt(c).xz; float r = length(o); W += vec3(o.x, 0., o.y)/(r + .01)*.018*k*sin(r*42. - uTime*5.)*exp(-r*4.5); } W = normalize(W);
     R = reflect(rd, W); R.y = max(R.y, .004); s = .02; hit = false; for (int i = 0; i < 90; i++) { float d = solids(p + R*s); if (d < .0015 + s*.0012) { hit = true; break; } s += d*.95; if (s > 24. || p.y + R.y*s > 4.4) break; } // отражение — ещё один луч
     q = p + R*s; lamp = mat_; F = .42 + .58*pow(1. - max(dot(-rd, W), 0.), 3.); }
@@ -155,7 +157,7 @@ vec3 air(vec3 c, vec3 rd, float t){ return t > 23.9 ? c : haze(c, rd, t); }`, { 
         float z = open > .5 ? .03 + .32*wet : .3*tile, w = open > .5 ? .045 + fresh*.35 + front*.55 + win*(.65 + .5*exp(-abs(uEnd - c.z)*.05) + .3*uBass) + .03*wet : 0.; w += exp(-dot(h, h)*.8)*.9*step(.5, uHead.x); outColor = vec4(open > .5 ? 0. : 1., win > .5 ? uPhase + .45 : hue, z, w); }`],
     lit: [LIT],
   }, (ctx, s) => {
-    const asp = ctx.w / ctx.h, sizes = [17, 27], uTexs = [], jobs = sizes.map((H, r) => {
+    const asp = ctx.w / ctx.h, size = s.knob('size', 1), loops = s.knob('loops', 1), sizes = [17, 27].map((x) => Math.round(x * size)), uTexs = [], jobs = sizes.map((H, r) => {
       const h = H * 2 + 1, w = Math.round(H * asp) * 2 + 1, a = new Float32Array(w * h * 4), at = (x, y) => (y * w + x) * 4, stack = [[1, 1]], order = []; a[at(1, 1)] = 1;
       // копаем: идём наугад, из тупика возвращаемся
       while (stack.length) {
@@ -165,7 +167,7 @@ vec3 air(vec3 c, vec3 rd, float t){ return t > 23.9 ? c : haze(c, rd, t); }`, { 
       }
       const total = order.length; order.forEach(([x, y], i) => { a[at(x, y)] = i + 2; });
       // несколько лишних проходов, чтобы путей было больше одного
-      for (let k = 0; k < H; k++) { const x = 2 + 2 * Math.floor(s.rand() * ((w - 3) / 2)), y = 1 + 2 * Math.floor(s.rand() * (H - 1)); if (!a[at(x, y)]) a[at(x, y)] = total + 2; }
+      for (let k = 0; k < H * loops; k++) { const x = 2 + 2 * Math.floor(s.rand() * ((w - 3) / 2)), y = 1 + 2 * Math.floor(s.rand() * (H - 1)); if (!a[at(x, y)]) a[at(x, y)] = total + 2; }
       // волна от входа до выхода
       const from = new Map(), end = at(w - 2, h - 2); let wave = [[1, 1]], dist = 1; a[at(1, 1) + 1] = 1;
       while (wave.length) { dist++; const next = []; for (const [x, y] of wave) for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = at(x + u, y + v); if (a[k] && !a[k + 1]) { a[k + 1] = dist; from.set(k, at(x, y)); next.push([x + u, y + v]); } } wave = next; }
@@ -197,13 +199,13 @@ vec3 air(vec3 c, vec3 rd, float t){ return t > 23.9 ? c : haze(c, rd, t); }`, { 
     const R = (a, b) => a + s.rand() * (b - a), W = 200, H = 120, S = 0.025, busy = new Uint8Array(W * H), box = [], seg = [], D = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
     const pos = (x, y) => [(x - W / 2) * S, (y - H / 2) * S, 0], taken = (x, y) => x < 1 || y < 1 || x >= W - 1 || y >= H - 1 || busy[y * W + x];
     for (let i = 0, n = 0; i < 500 && n < 7; i++) { const w = Math.floor(n ? R(5, 11) : 17), h = Math.floor(n ? R(5, 11) : 14), x = Math.floor(n ? R(16, W - 16) : W / 2 + R(-12, 12)), y = Math.floor(n ? R(15, H - 15) : H / 2 + R(-8, 8)); if (box.every((b) => Math.abs(b[0] - x) > b[2] + w + 10 || Math.abs(b[1] - y) > b[3] + h + 10)) { box.push([x, y, w, h]); n++; for (let v = y - h; v <= y + h; v++) for (let u = x - w; u <= x + w; u++) busy[v * W + u] = 1; } }
-    let id = 0; const starts = [];
+    let id = 0; const starts = [], long = s.knob('long', 26);
     box.forEach(([x, y, w, h]) => { for (let u = x - w + 1; u < x + w; u += 1) { starts.push([u, y + h + 1, 2], [u, y - h - 1, 6]); } for (let v = y - h + 1; v < y + h; v += 1) starts.push([x + w + 1, v, 0], [x - w - 1, v, 4]); });
     const lay = (x, y, d, min) => { // одна дорожка: прямо, пока свободно, иначе поворот на 45°
-      if (taken(x, y)) return; const pts = [[x, y]], own = [[x, y]]; let last = d, left = Math.floor(R(4, 26)), bend = 0; busy[y * W + x] = 1;
+      if (taken(x, y)) return; const pts = [[x, y]], own = [[x, y]]; let last = d, left = Math.floor(R(4, long)), bend = 0; busy[y * W + x] = 1;
       for (let k = 0; k < 150; k++) {
         const free = (q) => { const [u, v] = D[(q + 800) % 8]; return !taken(x + u, y + v) && !(u && v && busy[y * W + x + u] && busy[(y + v) * W + x]); };
-        if (--left <= 0) { const q = last + (bend = bend ? -bend : s.rand() < 0.5 ? -1 : 1); if (Math.abs(q - d) < 3 && free(q)) last = q; left = Math.floor(R(4, 26)); }
+        if (--left <= 0) { const q = last + (bend = bend ? -bend : s.rand() < 0.5 ? -1 : 1); if (Math.abs(q - d) < 3 && free(q)) last = q; left = Math.floor(R(4, long)); }
         if (!free(last)) { const q = [last + 1, last - 1, last + 2, last - 2].find(free); if (q === undefined) break; last = q; }
         const [u, v] = D[(last + 800) % 8]; x += u; y += v; busy[y * W + x] = 1; own.push([x, y]); if (pts.length > 1 && pts.dir === last) pts[pts.length - 1] = [x, y]; else pts.push([x, y]); pts.dir = last;
       }
@@ -213,7 +215,7 @@ vec3 air(vec3 c, vec3 rd, float t){ return t > 23.9 ? c : haze(c, rd, t); }`, { 
       seg.push([...P[0], 0.0095, ...P[0], 0.0095, 0, 0, hue + 0.2, id], [...P[P.length - 1], 0.0115, ...P[P.length - 1], 0.0115, way, way, hue + 0.2, id]); id++;
     };
     for (let i = starts.length - 1; i > 0; i--) { const j = Math.floor(s.rand() * (i + 1)); [starts[i], starts[j]] = [starts[j], starts[i]]; }
-    starts.filter((_, i) => i % 5 < 3).forEach(([x, y, d]) => lay(x, y, d, 6)); for (let k = 0; k < 2600; k++) lay(Math.floor(R(2, W - 2)), Math.floor(R(2, H - 2)), Math.floor(s.rand() * 8), 14);
+    starts.filter((_, i) => i % 5 < 3).forEach(([x, y, d]) => lay(x, y, d, 6)); for (let k = 0; k < s.knob('dense', 2600); k++) lay(Math.floor(R(2, W - 2)), Math.floor(R(2, H - 2)), Math.floor(s.rand() * 8), 14);
     const uState = netData(ctx, seg), fw = 64, fh = Math.ceil(id / fw), fires = new Float32Array(fw * fh * 4).fill(-99), uFire = ctx.data(fw, fh, fires), a0 = s.rand() * 6.28; let sent = 0;
     return {
       step(t) { for (let k = 0; k < 3; k++) if (s.rand() < 0.75 + ctx.audio.bass) { const i = Math.floor(s.rand() * id); if (t - fires[i * 4] > 0.35) { fires.copyWithin(i * 4 + 1, i * 4, i * 4 + 3); fires[i * 4] = t; sent++; } } },

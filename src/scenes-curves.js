@@ -7,15 +7,15 @@
   // --- Папоротник Барнсли: четыре сжатия, выбранные наугад ----------------------------------
   particles({
     id: 'fern', name: 'Папоротник Барнсли', group: 'geometry', duration: 45, keep: 0.94, repeat: 2, gain: 1.1, gamma: 1.05, bright: 1.35, count: [1024, 512],
-    params: (s) => ({ uBend: [0.03 + s.rand() * 0.015, s.rand() * 6.28] }),
-    update: `uniform vec2 uBend;
+    params: (s) => ({ uCurl: 0.03 + s.rand() * 0.015, uStart: s.rand() * 6.28 }),
+    update: `uniform float uStart;
       void main(){ vec4 s = SELF; seedRandom(); int n = uTime == 0. && uFrame < 2. ? 30 : 1;
-        float w = uBend.x*(.8 + .45*sin(uTime*.4 + uBend.y)) + .005*sin(uTime*1.1), u = .02*sin(uTime*.8 + 1.);
+        float w = uCurl*(.8 + .45*sin(uTime*.4 + uStart)) + .005*sin(uTime*1.1), u = .02*sin(uTime*.8 + 1.);
         for (int i = 0; i < n; i++) { float k = rnd(); vec2 p = s.xy;
           if (k < .012) { s.xy = vec2(0., .16*p.y); s.z = 0.; }
           else if (k < .86) { s.xy = vec2(.85*p.x + w*p.y, -w*p.x + .85*p.y + 1.6); s.z = mix(s.z, 1., .13); }
-          else if (k < .93) { s.xy = vec2(.2*p.x - (.26 + u)*p.y, .23*p.x + .22*p.y + 1.6); s.z = .25*s.z; }
-          else { s.xy = vec2(-.15*p.x + (.28 + u)*p.y, .26*p.x + .24*p.y + .44); s.z = .25*s.z + .3; } }
+          else if (k < .93) { s.xy = vec2(.2*p.x - (.26 + uOpen + u)*p.y, .23*p.x + .22*p.y + 1.6); s.z = .25*s.z; }
+          else { s.xy = vec2(-.15*p.x + (.28 + uOpen + u)*p.y, .26*p.x + .24*p.y + .44); s.z = .25*s.z + .3; } }
         outColor = s; }`,
     place: `void place(vec4 s, out vec2 p, out vec3 c){ int k = gl_VertexID % 8; float side = k < 3 ? 0. : k < 5 ? -1. : k < 6 ? 1. : k < 7 ? -1.75 : 1.8, near = k < 3 ? 1. : k < 6 ? .62 + .1*side : .42;
       float grow = 1. + .22*smoothstep(0., 45., uTime); vec2 q = s.xy*vec2(k < 5 || k == 6 ? 1. : -1., 1.)*.086*near; p = (rot(side*.2)*q + vec2(side*.42 - .04, -.47))*grow + vec2(0., .1*(grow - 1.));
@@ -27,7 +27,7 @@
     id: 'dragon-curve', name: 'Кривая дракона', group: 'geometry', duration: 48, count: 8193,
     params: (s) => ({ s, turn: s.rand() * 6.28, side: s.rand() < 0.5 ? -1 : 1, fold: 0, x: null }),
     fill(a, t, p) {
-      const n = 8192, fold = Math.PI / 2 * (t < 27 ? 0.2 + 0.8 * smooth(t / 27) : 1 + 0.045 * Math.sin((t - 27) * 0.33) ** 2 * -1);
+      const n = 8192, fold = p.s.knob('fold', Math.PI / 2 * (t < 27 ? 0.2 + 0.8 * smooth(t / 27) : 1 + 0.045 * Math.sin((t - 27) * 0.33) ** 2 * -1));
       p.fold = fold;
       let x = 0, y = 0, dir = 0, x0 = 0, x1 = 0, y0 = 0, y1 = 0;
       for (let i = 0; i <= n; i++) {
@@ -59,7 +59,7 @@
         gl_PointSize = uRes.y*.0262*(1.5 + .55*smoothstep(0., 700., n))*smoothstep(0., 4., n); }`],
   }, (ctx, s) => {
     const GOLD = 2.39996323, n = 1700, start = s.rand() * 6.28;
-    const angle = () => GOLD + 0.0042 * Math.sin(s.age * 0.17 + start) ** 3 + 0.0006 * Math.sin(s.age * 0.41);
+    const angle = () => s.knob('uAngle', GOLD + 0.0042 * Math.sin(s.age * 0.17 + start) ** 3 + 0.0006 * Math.sin(s.age * 0.41));
     return {
       draw(out) { ctx.run('back', out.color); ctx.run('seeds', out.color, { uAngle: angle(), uGrow: 2000 + s.age * 5, uCount: n }, {}, { blend: 'over', points: n }); },
       facts: () => [`угол поворота ${(angle() * 180 / Math.PI).toFixed(3)}° (золотой — 137,508°)`.replace('.', ','), `${n.toLocaleString('ru')} семян`],
@@ -78,7 +78,7 @@
         else if (uKind < 1.5) { h = 1.2071068; vec2 c = p - 2.*h*round(p/(2.*h)); q = c; n = 8.; if (abs(c.x) + abs(c.y) > h*1.4142136) { q = rot(-PI*.25)*(abs(c) - h); n = 4.; h = .5; big = 0.; } }
         else { h = 1.8660254; vec2 c = hexCell(p, h); q = c; n = 12.; float a = atan(c.y, c.x), k = floor(a/(PI/3.)), b = (k + .5)*PI/3.; vec2 e = vec2(cos(b), sin(b)); if (dot(c, e) > h) { q = e*h/.8660254 - c; q = vec2(dot(q, e), dot(q, vec2(-e.y, e.x))); n = 3.; h = .28867513; big = 0.; } }
         float r = length(q), w = 2.*PI/n, a = atan(q.y, q.x); a = abs(a - w*round(a/w)); vec2 f = r*vec2(cos(a), sin(a));
-        float th = 1.02 + .3*sin(uTime*.19 + .35*length(UV)*2.); float d = dot(f - vec2(h, 0.), vec2(cos(th), sin(th)))*1.; // d < 0 — внутри звезды
+        float th = uAngle + .3*sin(uTime*.19 + .35*length(UV)*2.); float d = dot(f - vec2(h, 0.), vec2(cos(th), sin(th)))*1.; // d < 0 — внутри звезды
         float px = zoom/uRes.y, b = .062, s = abs(d), band = smoothstep(b + px, b - px, s), edge = smoothstep(.014 + px, .004, abs(s - b)), side = smoothstep(.02 + px, 0., h - f.x)*0.;
         float in_ = step(d, 0.), rr = r/h, petal = in_*smoothstep(.0, .5, 1. - rr), rose = big*smoothstep(.02, -.02, r - h*.24*(1. + .12*cos(a*n)));
         float hue = uPhase + (in_ > .5 ? .1 + .22*rr + .12*big : .52 + .08*n/12.) + .3*rose; float dome = sqrt(max(1. - s*s/(b*b), 0.));
@@ -115,9 +115,9 @@
     id: 'hilbert', name: 'Кривая Гильберта', group: 'geometry', duration: 50, count: SIDE * COPIES,
     params: (s) => ({ s, turn: s.rand() * 6.28, level: 2 }),
     fill(a, t, p) {
-      const H = hilbert(), at = Math.min(TOP - 1, 1 + t / 8), lo = Math.min(TOP - 2, Math.floor(at)), f = smooth((at - lo - 0.35) / 0.65), A = H[lo], B = H[lo + 1], n = SIDE * COPIES;
+      const H = hilbert(), at = p.s.knob('level', Math.min(TOP - 1, 1 + t / 8)), lo = Math.min(TOP - 2, Math.floor(at)), f = smooth((at - lo - 0.35) / 0.65), A = H[lo], B = H[lo + 1], n = SIDE * COPIES;
       p.level = lo + 1 + (f > 0.5 ? 1 : 0);
-      const w = 0.15 / 2 ** (lo + 1 + f), ang = 0.07 * Math.sin(t * 0.08 + p.turn), c = Math.cos(ang), s = Math.sin(ang), k = 1.06;
+      const w = p.s.knob('wide', 0.15) / 2 ** (lo + 1 + f), ang = 0.07 * Math.sin(t * 0.08 + p.turn), c = Math.cos(ang), s = Math.sin(ang), k = 1.06;
       for (let i = 0; i < n; i++) {
         const j = i % SIDE, copy = Math.floor(i / SIDE) - 1, x = (A[j * 2] + (B[j * 2] - A[j * 2]) * f + copy - 0.5) * k, y = (A[j * 2 + 1] + (B[j * 2 + 1] - A[j * 2 + 1]) * f - 0.5) * k;
         const u = i / n * 9 - t * 0.22, pulse = Math.max(0, 1 - Math.abs(u - Math.round(u)) * 7);
@@ -134,7 +134,7 @@
     body: `uniform float uTurn, uCells;
       // высота трубки, цвет, бегущий свет, номер
       vec4 pipes(vec2 p, float wide, float k){ vec2 i = floor(p), f = p - i; vec3 h = hash3(vec3(i, 3. + k)); float beat = uTime*.11 + h.y, n = floor(beat), go = smoothstep(.86, 1., beat - n), par = mod(i.x + i.y, 2.);
-        float o = hash3(vec3(i, 20. + k + n)).x < .5 ? 0. : 1., o2 = hash3(vec3(i, 21. + k + n)).x < .5 ? 0. : 1.; bool turn = o != o2; vec2 g = f - .5; if (turn && go > 0.) g = rot(go*1.5707963)*g; vec2 q = g; if (o > .5) q.x = -q.x; q += .5;
+        float o = hash3(vec3(i, 20. + k + n)).x < 1. - .5*uLuck ? 0. : 1., o2 = hash3(vec3(i, 21. + k + n)).x < 1. - .5*uLuck ? 0. : 1.; bool turn = o != o2; vec2 g = f - .5; if (turn && go > 0.) g = rot(go*1.5707963)*g; vec2 q = g; if (o > .5) q.x = -q.x; q += .5;
         bool near = q.x + q.y < 1.; vec2 c = near ? q : 1. - q; float r = length(c), d = abs(r - .5)/wide, a = atan(c.y, c.x)/1.5707963; float sg = (o > .5 ? 1. : -1.)*(par > .5 ? 1. : -1.); 
         float run = .5 + .5*cos(6.2831853*(a*sg*.5 + .25*sg - uTime*.32)); return vec4(d < 1. ? sqrt(1. - d*d) : 0., d, pow(run, 10.), h.z); }
       void main(){ vec2 p = rot(uTurn + uTime*.01)*UV; vec4 b = pipes(p*uCells*2.3 + 7. + uTime*.03, .17, 40.), a = pipes(p*uCells + uSeed + uTime*vec2(.07,.045), .19, 0.); float px = uCells/uRes.y/.19;
@@ -148,13 +148,13 @@
   polyline({
     id: 'harmonograph', name: 'Гармонограф', group: 'geometry', duration: 45, count: 9000,
     params(s) {
-      const R = (a, b) => a + s.rand() * (b - a), [m, n] = [[2, 3], [3, 4], [1, 2], [3, 5], [1, 3], [4, 5], [2, 5]][Math.floor(s.rand() * 7)];
-      return { s, m, n, f: [m + R(-0.012, 0.012), n, n + R(-0.012, 0.012), m], p: [0, 1, 2, 3].map(() => R(0, 6.28)), a: [R(0.55, 0.75), R(0.25, 0.4), R(0.55, 0.75), R(0.25, 0.4)], v: [R(-0.09, 0.09), R(-0.13, 0.13), R(-0.09, 0.09), R(-0.13, 0.13)] };
+      const R = (a, b) => a + s.rand() * (b - a), list = [[2, 3], [3, 4], [1, 2], [3, 5], [1, 3], [4, 5], [2, 5]], [m, n] = list[s.knob('ratio', Math.floor(s.rand() * 7), list.map((x) => x.join(' : ')))], off = s.knob('off', 1);
+      return { s, m, n, f: [m + off * R(-0.012, 0.012), n, n + off * R(-0.012, 0.012), m], p: [0, 1, 2, 3].map(() => R(0, 6.28)), a: [R(0.55, 0.75), R(0.25, 0.4), R(0.55, 0.75), R(0.25, 0.4)], v: [R(-0.09, 0.09), R(-0.13, 0.13), R(-0.09, 0.09), R(-0.13, 0.13)] };
     },
     fill(a, t, p, asp) {
       const n = 9000, len = 330 / Math.max(p.m, p.n), shown = Math.min(1, 0.03 + t / 14) * n, phi = p.p.map((v, i) => v + p.v[i] * t);
       for (let i = 0; i < n; i++) {
-        const u = i / n * len, fall = Math.exp(-u * 1.5 / len);
+        const u = i / n * len, fall = Math.exp(-u * p.s.knob('fall', 1.5) / len);
         a[i * 4] = 0.47 * Math.min(asp * 0.8, 1.5) * fall * (p.a[0] * Math.sin(p.f[0] * u + phi[0]) + p.a[1] * Math.sin(p.f[1] * u + phi[1]));
         a[i * 4 + 1] = 0.47 * fall * (p.a[2] * Math.sin(p.f[2] * u + phi[2]) + p.a[3] * Math.sin(p.f[3] * u + phi[3]));
         a[i * 4 + 2] = p.s.phase + 0.75 * i / n + t * 0.008; a[i * 4 + 3] = i < shown ? 0.0018 : 0;
@@ -179,7 +179,7 @@
     params: (s) => ({ uThick: 330 + s.rand() * 170, uTurn: (s.rand() - 0.5) * 0.7 }),
     body: `uniform float uThick, uTurn;
       vec3 film(float d){ vec3 c = vec3(0); for (int i = -2; i <= 2; i++) { vec3 l = vec3(630., 535., 450.) + float(i)*13.; vec3 s = sin(6.2831853*1.33*d/l); c += s*s; } return c/5.; }
-      float thick(vec2 p){ float t = uTime*.055; vec2 q = vec2(fbm(p*1.1, t, 4), fbm(p*1.1 + 5.2, t + 1.3, 4)), r = vec2(fbm(p*1.3 + 2.6*q + 1.7, t*1.5, 5), fbm(p*1.3 + 2.6*q + 8.3, t*1.3, 5)); return fbm(p*vec2(1., 1.5) + 2.9*r, t*.8, 6) + .4*q.y; }
+      float thick(vec2 p){ float t = uTime*.055; vec2 q = vec2(fbm(p*1.1, t, 4), fbm(p*1.1 + 5.2, t + 1.3, 4)), r = vec2(fbm(p*1.3 + 2.6*q + 1.7, t*1.5, 5), fbm(p*1.3 + 2.6*q + 8.3, t*1.3, 5)); return fbm(p*vec2(1., 1.5) + uFold*r, t*.8, 6) + .4*q.y; }
       void main(){ vec2 u = rot(uTurn)*UV; float f = thick(u + uSeed), d = uThick*(1. - 1.05*u.y) + 420.*f; float thin = smoothstep(0., 110., d); d = max(d, 6.);
         float e = .004; vec2 g = vec2(thick(u + uSeed + vec2(e,0)) - f, thick(u + uSeed + vec2(0,e)) - f)/e; vec3 N = normalize(vec3(-g*.1, 1.)), L = normalize(vec3(-.45, .6, .7)); float dif = .55 + .5*max(dot(N, L), 0.), sp = pow(max(dot(N, normalize(L + vec3(0,0,1))), 0.), 60.);
         vec3 c = film(d); c = pow(c, vec3(1.3)); c = mix(vec3(dot(c, vec3(.33))), c, .82); c = max(c, 0.)*dif*mix(.25, 1., thin)*(.62 + .2*uBass); c = mix(c, c*(.4 + bright(uPhase + .4)), .25); c += sp*.05; outColor = vec4(c*(1.05 - .5*dot(UV,UV)), 1.); }`,
@@ -189,10 +189,10 @@
   // --- Ночной океан -----------------------------------------------------------------------------------------------------
   plate({
     id: 'ocean', name: 'Ночной океан', group: 'wave', duration: 48, part: 0.75,
-    params: (s) => ({ uMoon: [(s.rand() - 0.5) * 0.9, 0.2 + s.rand() * 0.12], uSwell: 0.75 + s.rand() * 0.6 }),
-    body: `uniform vec2 uMoon; uniform float uSwell;
+    params: (s) => ({ uMoonX: (s.rand() - 0.5) * 0.9, uMoonY: 0.2 + s.rand() * 0.12, uSwell: 0.75 + s.rand() * 0.6 }),
+    body: ` uniform float uSwell;
       float sea(vec2 p, int n){ float a = uSeed.x, f = .55, s = 1.1, w = 1., v = 0., t = 0.; for (int i = 0; i < n; i++) { vec2 d = vec2(sin(a), cos(a)); float x = dot(d, p)*f + uTime*s + a, e = exp(sin(x) - 1.); p -= d*e*cos(x)*w*.3; v += e*w; t += w; w *= .8; f *= 1.2; s *= 1.075; a += 1232.399; } return v/t; }
-      vec3 moonDir(){ return normalize(vec3(uMoon.x, uMoon.y, 1.)); }
+      vec3 moonDir(){ return normalize(vec3(uMoonX, uMoonY, 1.)); }
       vec3 sky(vec3 d, bool full){ float y = max(d.y, 0.); vec3 c = mix(bright(uPhase + .3)*.085, palette(uPhase + .05)*.05 + .002, smoothstep(0., .38, y)); float m = dot(d, moonDir()); vec3 lit = mix(vec3(1.,.96,.88), bright(uPhase + .4), .25);
         c += lit*(.09*pow(max(m, 0.), 60.) + .035*pow(max(m, 0.), 7.)); vec2 q = d.xz/(y + .13); float cl = fbm(q*.55 + uSeed + uTime*.008, uTime*.012, full ? 6 : 3), k = smoothstep(.0, .42, cl)*smoothstep(0., .1, y);
         if (full) { vec3 p = d*130., i = floor(p), h = hash3(i); if (h.z < .025) c += .55*h.x*exp(-dot(p - i - .5, p - i - .5)*22.)*(1. - k)*smoothstep(.02, .2, y); float r = acos(min(m, 1.)), disc_ = smoothstep(.047, .0445, r); c += lit*disc_*.8*(.72 + .5*fbm((d.xy - moonDir().xy)*42., 2., 4))*(1. - .75*k); }

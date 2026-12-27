@@ -87,7 +87,7 @@ vec4 fractal(vec2 p){
     float r2 = dot(z,z);
     trap = min(trap, r2);
     if (r2 > 1e6) return vec4(smoothIter(n, r2, ${f.power.toFixed(1)}), sqrt(trap), 0., 0.);
-    ${f.settles ? 'if (row == 1 && dot(d,d) < 1e-10) break;' : ''}
+    ${f.settles ? 'if (row == 1 && uOrbitLen.y >= 4096 && dot(d,d) < 1e-10) break;' : ''}
     if (r2 < dot(d,d) || i >= (row == 0 ? uOrbitLen.x : uOrbitLen.y) - 1) {
       d = z; Z = vec2(0); row = 1; i = 0;
     }

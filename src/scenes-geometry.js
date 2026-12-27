@@ -35,12 +35,16 @@
       float height = min(edge*2.5, .5) + .35*petal + .25*core;
       outColor = vec4(height*fine, hue, mix(.25, (.22 + .3*petal)*(1. - .8*line) + .2*core, fine), fine*(.42*line + .16*ray + .35*core*(.6 + .4*sin(uTime + n))) + .22*exp(-(1. - r)*26.));
     }`, (s) => {
-    const [p, q] = [[7, 3], [5, 4], [6, 4], [4, 5], [8, 3], [5, 5], [4, 6], [3, 7]][Math.floor(s.rand() * 8)];
-    const A = Math.PI / p, B = Math.PI / q, k = Math.sqrt(Math.cos(B) ** 2 - Math.sin(A) ** 2);
+    const kind = [[7, 3], [5, 4], [6, 4], [4, 5], [8, 3], [5, 5], [4, 6], [3, 7]][Math.floor(s.rand() * 8)];
+    const shape = () => { // мозаика есть не для всех пар: нужно, чтобы угловатости хватило на изгиб
+      const p = s.knob('p', kind[0]); let q = s.knob('q', kind[1]); while ((p - 2) * (q - 2) <= 4) q++;
+      const A = Math.PI / p, B = Math.PI / q, k = Math.sqrt(Math.cos(B) ** 2 - Math.sin(A) ** 2);
+      return [p, q, Math.cos(B) / k, Math.sin(A) / k];
+    };
     const a0 = s.rand() * 6.28;
     return {
-      uniforms: (t) => { const r = 0.62 * Math.sin(t * 0.09 + 0.2), a = a0 + t * 0.07; return { uShape: [p, q, Math.cos(B) / k, Math.sin(A) / k], uMove: [r * Math.cos(a), r * Math.sin(a)], uSpin: t * 0.04 }; },
-      facts: () => [`мозаика {${p}, ${q}}: ${p}-угольники, по ${q} в каждой вершине`],
+      uniforms: (t) => { const r = 0.62 * Math.sin(t * 0.09 + 0.2), a = a0 + t * 0.07; return { uShape: shape(), uMove: [r * Math.cos(a), r * Math.sin(a)], uSpin: t * 0.04 }; },
+      facts: () => { const [p, q] = shape(); return [`мозаика {${p}, ${q}}: ${p}-угольники, по ${q} в каждой вершине`]; },
     };
   });
 
@@ -51,7 +55,7 @@
     float side(vec2 a, vec2 b, vec2 p){ vec2 e = b - a; return ((p.x - a.x)*e.y - (p.y - a.y)*e.x)/length(e); }
     void main(){
       float depth = 6. + uZoom, last = floor(depth), part = depth - last, size = exp2(-uZoom*.69424191363);
-      vec2 p = uAt + rot(uTime*.015)*UV*size*.62; float a = atan(p.y, p.x), k = floor(a/.62831853);
+      vec2 p = uAt + rot(uTime*.015)*UV*size*uWide; float a = atan(p.y, p.x), k = floor(a/.62831853);
       vec2 A = vec2(0), B = 3.*vec2(cos(k*.62831853), sin(k*.62831853)), C = 3.*vec2(cos((k + 1.)*.62831853), sin((k + 1.)*.62831853));
       if (mod(k, 2.) != 0.) { vec2 t = B; B = C; C = t; }
       int kind = 0; float edge = 9., old = 9., hue = 0., was = 0.;
@@ -114,10 +118,11 @@
             vec2 p = mix(a - d*half_*.4, e, c.y) + n*c.x*max(half_, .5/uRes.y); gl_Position = vec4(p*2.*vec2(uRes.y/uRes.x, 1.), 0., 1.); } }`],
     },
     create(ctx, s) {
-      const list = [], asp = ctx.w / ctx.h, main = SPECIES[Math.floor(s.rand() * SPECIES.length)];
+      const list = [], asp = ctx.w / ctx.h, main = SPECIES[s.knob('kind', Math.floor(s.rand() * SPECIES.length), SPECIES.map((k) => k.name))];
+      const mess = s.knob('mess', 1), open = s.knob('open', 1), tuned = (k) => ({ ...k, bend: k.bend * mess, turn: k.turn.map((v) => v * open) });
       const spots = asp > 1.3 ? [[-0.36, 0.55], [0.37, 0.62], [-0.19, 0.4], [0.2, 0.36]] : [];
-      for (const [x, k] of spots) growTree(s.rand, x * asp, -0.43, 0.8 * k, SPECIES[Math.floor(s.rand() * SPECIES.length)], list);
-      growTree(s.rand, (s.rand() - 0.5) * 0.12, -0.44, 0.98, main, list);
+      for (const [x, k] of spots) growTree(s.rand, x * asp, -0.43, 0.8 * k, tuned(SPECIES[Math.floor(s.rand() * SPECIES.length)]), list);
+      growTree(s.rand, (s.rand() - 0.5) * 0.12, -0.44, 0.98, tuned(main), list);
       const segments = list.slice(0, 256 * 250).sort((a, b) => (a[7] > 1.5) - (b[7] > 1.5));
       const h = Math.ceil(segments.length / 256), array = new Float32Array(512 * h * 4);
       segments.forEach((v, i) => array.set(v, i * 8));

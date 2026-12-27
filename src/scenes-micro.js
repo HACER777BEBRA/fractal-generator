@@ -62,8 +62,8 @@ void main(){
         c = mix(back, c, in_); outColor = vec4(c*(1.1 - .35*dot(UV,UV)), 1.); }`],
     grow: [FRAG + BICUBIC + 'uniform sampler2D uTex; void main(){ vec2 q = gl_FragCoord.xy/uRes; vec3 a = texture(uTex, q).rgb, b = bicubic(uTex, q).rgb; outColor = vec4(max(a + (a - b)*.6, 0.), 1.); }'],
   }, (ctx, s) => {
-    const a = new Float32Array(MOST * 2 * 4), uState = ctx.data(MOST, 2, a), small = ctx.target(Math.round(ctx.w * 0.6), Math.round(ctx.h * 0.6)), LIFE = 7, R0 = 0.16;
-    const make = (x, y, age) => ({ x, y, u: x, v: y, age, life: LIFE * (0.85 + s.rand() * 0.3), hue: s.rand(), turn: s.rand() * 6.28 });
+    const a = new Float32Array(MOST * 2 * 4), uState = ctx.data(MOST, 2, a), small = ctx.target(Math.round(ctx.w * 0.6), Math.round(ctx.h * 0.6)), LIFE = s.knob('life', 7), mess = s.knob('mess', 0.3), R0 = 0.16;
+    const make = (x, y, age) => ({ x, y, u: x, v: y, age, life: LIFE * (1 + (s.rand() - 0.5) * mess), hue: s.rand(), turn: s.rand() * 6.28 });
     let cells = [make(0, 0, 3)], born = 0; const view = [0, 0, 0.95];
     return {
       step() {
@@ -101,13 +101,13 @@ void main(){
   push({ id: 'neurons', name: 'Нейронная сеть мозга', group: 'micro', duration: 52 }, {
     back: [FRAG + NOISE + 'void main(){ vec2 u = UV; float f = fbm(u*1.6 + uSeed + uTime*.01, uTime*.03, 5); outColor = vec4(palette(uPhase + .05 + .2*f)*(.035 + .07*max(f + .2, 0.)) + .001, 1.); }'], ...KIT.netPrograms,
   }, (ctx, s) => {
-    const R = (a, b) => a + s.rand() * (b - a), N = 30, SPEED = 1.5, seg = [], body = [];
+    const R = (a, b) => a + s.rand() * (b - a), N = s.knob('many', 30), mess = s.knob('mess', 0.24), SPEED = 1.5, seg = [], body = [];
     for (let i = 0, tries = 0; i < N && tries < 4000; tries++) { const p = [R(-3.4, 3.4), R(-1.9, 1.9), R(-2.2, 2.2)]; if (body.every((b) => Math.hypot(b[0] - p[0], b[1] - p[1], b[2] - p[2]) > 0.85)) { body.push(p); i++; } }
     const n = body.length, hue = body.map(() => 0.25 + s.rand() * 0.35), links = [];
     const add = (a, ra, b, rb, d0, d1, i) => seg.push([...a, ra, ...b, rb, d0, d1, hue[i], i]);
     const grow = (i, p, d, r, way, depth) => {
       for (let k = 0; k < 60 && r > 0.0022; k++) {
-        d = V.norm(V.add(d, [R(-1, 1), R(-1, 1), R(-1, 1)], 0.24)); const l = 0.055, q = V.add(p, d, l), r2 = r * 0.955;
+        d = V.norm(V.add(d, [R(-1, 1), R(-1, 1), R(-1, 1)], mess)); const l = 0.055, q = V.add(p, d, l), r2 = r * 0.955;
         add(p, r, q, r2, way, way + l, i); p = q; way += l; r = r2;
         if (depth < 4 && s.rand() < 0.1) { grow(i, p, V.norm(V.add(d, [R(-1, 1), R(-1, 1), R(-1, 1)], 0.9)), r * 0.8, way, depth + 1); r *= 0.85; }
       }
@@ -128,7 +128,7 @@ void main(){
     const a0 = s.rand() * 6.28, way = s.rand() < 0.5 ? -1 : 1;
     return {
       step(t) {
-        for (let i = 0; i < n; i++) { charge[i] *= 0.988; if (s.rand() < 0.0011) fire(i, t); }
+        for (let i = 0; i < n; i++) { charge[i] *= 0.988; if (s.rand() < s.knob('wake', 0.0011)) fire(i, t); }
         const due = mail.filter((m) => m[0] <= t); mail = mail.filter((m) => m[0] > t); for (const [, j] of due) { charge[j] += 0.62; if (charge[j] > 1) fire(j, t); }
       },
       draw(out) {
@@ -148,7 +148,7 @@ void main(){
       HEAD + NOISE + `uniform vec3 uCam, uWay; uniform vec4 uGrid; uniform mat3 uRot; uniform float uFov, uLong; out vec2 vAt; out vec3 vInfo;
       void main(){ int seg = int(uGrid.z), id = gl_VertexID/(seg*6), v = gl_VertexID % (seg*6), k = v/6, e = v % 6, nx = int(uGrid.x), nz = int(uGrid.y); float S = uGrid.w; gl_Position = vec4(9,9,0,1); vAt = vec2(0); vInfo = vec3(0);
         vec2 cell = vec2(float(id % nx - nx/2) + floor(uCam.x/S), float(nz - 1 - id/nx) + floor(uCam.z/S) - 2.); vec3 h = hash3(vec3(cell, 3.)); vec2 root = (cell + .5 + (h.xy - .5)*.95)*S; vec3 A = vec3(root.x, 0., root.y), V0 = (A - uCam)*uRot; if (V0.z < -.3 || abs(V0.x) > (V0.z + 1.2)*uFov*1.1) return;
-        float n = noise(vec3(root*.35, uTime*.05)), n2 = noise(vec3(root*.9, 9. + uTime*.08)), ph = dot(root, uWay.xy)*uWay.z - uTime*3.1 + 2.4*n + .5*h.z, dir = 1.2*n2; float long_ = uLong*(.75 + .35*h.z + .25*n); vec2 D = normalize(rot(dir)*uWay.xy);
+        float n = noise(vec3(root*.35, uTime*.05)), n2 = noise(vec3(root*.9, 9. + uTime*.08)), ph = dot(root, uWay.xy)*uWay.z - uTime*3.1 + uMess*n + .5*h.z, dir = 1.2*n2; float long_ = uLong*(.75 + .35*h.z + .25*n); vec2 D = normalize(rot(dir)*uWay.xy);
         float beat = sin(ph), ds = 1./float(seg); vec3 P = A, Q = A; int want = (e == 1 || e == 2 || e == 4) ? k + 1 : k; vec3 T = vec3(0,1,0); // быстрый прямой взмах, медленный изогнутый возврат
         for (int i = 0; i < seg; i++) { float s = (float(i) + .5)*ds, th = .35 + .75*beat + 1.5*s*sin(ph - 1.1 - 1.3*s)*(.65 - .35*beat); vec3 dirv = vec3(D.x*sin(th), cos(th), D.y*sin(th)); if (i < want) { P += dirv*ds*long_; T = dirv; } }
         float s = float(want)*ds; vec3 c = (P - uCam)*uRot, t = T*uRot; if (c.z < .06) return; vec2 p = c.xy/(c.z*uFov), q = (c.xy + t.xy*.02)/((c.z + t.z*.02)*uFov) - p; q = length(q) > 1e-6 ? normalize(q) : vec2(0,1); float r = (.017 - .011*s)/(c.z*uFov), side = (e == 2 || e == 4 || e == 5) ? 1. : -1.; r = max(r, .9/uRes.y);
@@ -160,12 +160,12 @@ void main(){
     const NX = 170, NZ = 130, SEG = 7, S = 0.062, a0 = s.rand() * 6.28, turn = (s.rand() < 0.5 ? 1 : -1) * (0.5 + s.rand() * 0.9), way = [Math.sin(turn), Math.cos(turn), 3.2 + s.rand() * 2.2], long = 0.42 + s.rand() * 0.14, x0 = s.rand() * 300;
     return {
       draw(out) {
-        const t = s.age, cam = [x0 + 0.5 * Math.sin(t * 0.06 + a0), 1.05 + 0.24 * Math.sin(t * 0.08 + a0), t * 0.13], pitch = -0.48 + 0.1 * Math.sin(t * 0.07 + a0), F = frameOf(V.norm([0.16 * Math.sin(t * 0.05 + a0), pitch, 1]), [0.05 * Math.sin(t * 0.09), 1, 0]).mat, view = { uCam: cam, uRot: { mat3: F }, uFov: 1.05, uWay: way, uLong: long };
+        const t = s.age, cam = [x0 + 0.5 * Math.sin(t * 0.06 + a0), 1.05 + 0.24 * Math.sin(t * 0.08 + a0), t * 0.13], pitch = -0.48 + 0.1 * Math.sin(t * 0.07 + a0), F = frameOf(V.norm([0.16 * Math.sin(t * 0.05 + a0), pitch, 1]), [0.05 * Math.sin(t * 0.09), 1, 0]).mat, view = { uCam: cam, uRot: { mat3: F }, uFov: 1.05, uWay: [way[0], way[1], s.knob('wave', way[2])], uLong: long };
         ctx.run('back', out.color, { uHor: -pitch / 1.05 });
         ctx.run('hair', out.color, { ...view, uGrid: [NX, NZ, SEG, S] }, {}, { blend: 'over', tris: NX * NZ * SEG * 6 });
         ctx.run('dust', out.color, view, {}, { blend: 'add', points: 260 });
       },
-      facts: () => [`ресничек на поле: ${(NX * NZ).toLocaleString('ru')}`, `длина волны — около ${Math.round(6.283 / way[2] / S)} ресничек`],
+      facts: () => [`ресничек на поле: ${(NX * NZ).toLocaleString('ru')}`, `длина волны — около ${Math.round(6.283 / s.knob('wave', way[2]) / S)} ресничек`],
     };
   });
 
@@ -208,7 +208,7 @@ void main(){
         float hue = uPhase + .2 + .55*r*.6 + .3*h.z + .05*sin(a*2. + uTime*.2); vec3 c = palette(hue)*.09 + bright(hue + .1)*(dots*.42 + rim*.55 + ribs*.4*(1. - blur)); c += bright(hue + .35)*.12*exp(-r*r*7.); return vec4(c, in_); }
       void main(){ vec2 u = UV; vec3 c = palette(uPhase + .02)*.05*(1. - .6*dot(u,u)) + .002;
         for (int L = 0; L < 4; L++) { float z = float(L), S = L == 0 ? .28 : L == 1 ? .42 : L == 2 ? .62 : 1.15, soft = L == 0 ? .012 : L == 1 ? .004 : L == 2 ? 1.2/uRes.y : .035; vec2 p = rot(.3*z + uTime*.006*(z - 1.5))*u + vec2(uTime*.006*(z + 1.), uTime*.0035*z) + uSeed*(z + 1.) + uMix; vec2 g = floor(p/S);
-          for (int k = 0; k < 9; k++) { vec2 i = g + vec2(k % 3 - 1, k / 3 - 1); vec3 h = hash3(vec3(i, z + 3.)), e = hash3(vec3(i, z + 30.)); if (e.z < (L == 3 ? .72 : .3)) continue; vec2 q = p - (i + .5 + .34*(e.xy - .5))*S; float R = S*(.26 + .2*h.y); if (dot(q,q) > R*R*1.75) continue;
+          for (int k = 0; k < 9; k++) { vec2 i = g + vec2(k % 3 - 1, k / 3 - 1); vec3 h = hash3(vec3(i, z + 3.)), e = hash3(vec3(i, z + 30.)); if (e.z < (L == 3 ? .72 : uFew)) continue; vec2 q = p - (i + .5 + .34*(e.xy - .5))*S; float R = S*(.26 + .2*h.y); if (dot(q,q) > R*R*1.75) continue;
             q = rot(e.x*6.28 + uTime*.05*(e.y - .5) + .1*sin(uTime*.3 + e.x*9.))*q; vec4 o = one(q, h, R, soft); float fade = L == 0 ? .3 : L == 1 ? .6 : L == 2 ? 1. : .3; c = mix(c, c*.35 + o.rgb*fade*(1. + .5*uBass), o.a*(L == 3 ? .5 : .9)); } }
         outColor = vec4(c, 1.); }`,
     facts: () => ['рисунок пор помогает узнать вид', 'свет падает сбоку, как в тёмнопольном микроскопе'] });
@@ -225,7 +225,7 @@ void main(){
       void main(){ vec2 u = UV*(1.02 - .003*uTime), w = u + .012*vec2(noise(vec3(u*9., 1.)), noise(vec3(u*9., 5.))); float best = 1e9, next = 1e9; int id = 0; vec2 q;
         for (int i = 0; i < ${SEEDS}; i++) { vec2 d = w - uGerm[i].xy; float a = atan(d.y, d.x), v = uSpeed*uGerm[i].w*(1. + .05*cos(a*3. + float(i))), t = uGerm[i].z + length(d)/v; if (t < best) { next = best; best = t; id = i; q = u - uGerm[i].xy; } else next = min(next, t); }
         float f = float(id), r = length(q), a = atan(q.y, q.x); vec3 h = hash3(vec3(f, 2., 5.)); float needle = fbm(vec2(a*(9. + 14.*h.x), r*3.5) + f*7., f, 5), fine = noise(vec3(a*70., r*9., f)); a += .55*needle + .12*fine;
-        float turn = uTime*.12, x = sin(2.*(a - turn)); x *= x; float front = uTime + 1.5*needle - best, on = smoothstep(0., .25, front), d = uThick*(.55 + .8*h.y) + 330.*needle + 420.*r + 90.*fine; if (uBand > .5) d += 150.*sin(r*(70. + 60.*h.z) + 3.*needle);
+        float turn = uTime*.12, x = sin(2.*(a - turn)); x *= x; float front = uTime + uNeedle*needle - best, on = smoothstep(0., .25, front), d = uThick*(.55 + .8*h.y) + 330.*needle + 420.*r + 90.*fine; if (uBand > .5) d += 150.*sin(r*(70. + 60.*h.z) + 3.*needle);
         vec3 tint = bright(uPhase + .2 + .5*h.z), c = inter(d)*(x*.88 + .035); c = mix(c, c*tint*1.5, .35); float seam = smoothstep(0., .35, next - best); c *= .35 + .65*seam; c *= .75 + .5*fine;
         vec3 melt = palette(uPhase + .05)*.03 + .003; c = mix(melt, c, on) + tint*.55*exp(-pow(front*2.2, 2.)); outColor = vec4(c*1.05, 1.); }`,
     facts: () => ['плёнка вещества застывает между двумя скрещёнными поляризаторами', 'тёмные кресты поворачиваются вместе с поляризаторами'] });

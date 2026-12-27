@@ -76,9 +76,11 @@ void main(){ vec2 q = gl_FragCoord.xy/uRes; vec3 a = texture(uTex, q).rgb, b = b
         const h = Math.min(800, Math.round(ctx.h * 0.75)), w = Math.round(h * ctx.w / ctx.h);
         const raw = ctx.target(w, h), hist = KIT.swap(() => ctx.target(w, h));
         const p = o.pilot(s);
+        const hold = () => { if ('uMorph' in s.pinned) p.morph = s.pinned.uMorph; if ('uFov' in s.pinned) p.fov = s.pinned.uFov; };
+        hold();
         let frame = 0, cam0 = p.cam, rot0 = p.rot;
         return {
-          step: (t) => p.step(t),
+          step(t) { p.step(t); hold(); },
           facts: p.facts,
           draw(out) {
             const view = { uCam: p.cam, uRot: { mat3: p.rot }, uFov: p.fov || 1.25, uMorph: p.morph || 0 };
@@ -150,8 +152,8 @@ void main(){ vec2 q = gl_FragCoord.xy/uRes; vec3 a = texture(uTex, q).rgb, b = b
     return p;
   }
   function boxPilot(s) {
-    const scale = [2, 2.1, 2.2, 2.35][Math.floor(s.rand() * 4)];
-    return explorer(s, (p) => boxDistance(p, scale), 2 * (scale + 1) / (scale - 1), { morph: scale, facts: [`масштаб складывания ${scale}`] });
+    const scale = s.knob('uMorph', [2, 2.1, 2.2, 2.35][Math.floor(s.rand() * 4)]);
+    return explorer(s, (p) => boxDistance(p, scale), 2 * (scale + 1) / (scale - 1), { morph: scale, facts: [`масштаб складывания ${scale.toFixed(2)}`] });
   }
   space('mandelbox', 'Мандельбокс', {
     far: '2.6', tint: '.75', ember: '2.2', steps: 140, lod: '1.2', light: '1.6', pilot: boxPilot, duration: 60,
@@ -209,10 +211,10 @@ void main(){ vec2 q = gl_FragCoord.xy/uRes; vec3 a = texture(uTex, q).rgb, b = b
     pilot(s) {
       const axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
       const nodes = [[0, 0, 0], [0, 0, 2]];
-      let last = 2, sign = 1, straight = 1;
+      let last = 2, sign = 1, straight = 1; const turns = s.knob('turns', 0.6);
       const extend = () => { // следующая клетка: прямо или поворот на 90°
         const p = nodes[nodes.length - 1];
-        if (straight >= 1 && s.rand() < 0.6) { last = (last + 1 + Math.floor(s.rand() * 2)) % 3; sign = s.rand() < 0.5 ? -1 : 1; straight = 0; } else straight++;
+        if (straight >= 1 && s.rand() < turns) { last = (last + 1 + Math.floor(s.rand() * 2)) % 3; sign = s.rand() < 0.5 ? -1 : 1; straight = 0; } else straight++;
         nodes.push(V.add(p, axes[last], 2 * sign));
       };
       while (nodes.length < 90) extend();

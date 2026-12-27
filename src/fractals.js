@@ -96,11 +96,11 @@
     julia('ship-julia', 'Жюлиа горящего корабля', -1.62, 0.02, 2.2, { im: '|xy|', sign: -1 }),
 
     // --- Методы поиска корней ------------------------------------------------
-    shallow('newton3', 'Ньютон z³ − 1', [0, 0], 3.2, newton('z3 - vec2(1,0)', '3.*z2', '1.'), conv),
-    shallow('newton5', 'Ньютон z⁵ − 1', [0, 0], 3.2, newton('cmul(z4,z) - vec2(1,0)', '5.*z4', '1.'), conv),
+    shallow('newton3', 'Ньютон z³ − 1', [0, 0], 3.2, newton('z3 - vec2(1,0)', '3.*z2', 'uStep'), conv),
+    shallow('newton5', 'Ньютон z⁵ − 1', [0, 0], 3.2, newton('cmul(z4,z) - vec2(1,0)', '5.*z4', 'uStep'), conv),
     shallow('newton8', 'Ньютон z⁸ + 15z⁴ − 16', [0, 0], 3.0,
-      newton('cmul(z4,z4) + 15.*z4 - vec2(16,0)', '8.*cmul(z4,z3) + 60.*z3', '1.'), conv),
-    shallow('newton-relaxed', 'Ньютон с перелётом', [0, 0], 3.0, newton('z4 - vec2(1,0)', '4.*z3', '1.7'), conv),
+      newton('cmul(z4,z4) + 15.*z4 - vec2(16,0)', '8.*cmul(z4,z3) + 60.*z3', 'uStep'), conv),
+    shallow('newton-relaxed', 'Ньютон с перелётом', [0, 0], 3.0, newton('z4 - vec2(1,0)', '4.*z3', 'uStep'), conv),
     shallow('nova', 'Нова', [-0.3, 0], 2.4, `
       vec4 fractal(vec2 d){
         vec2 c = uCenter + d, z = vec2(1,0); float prev = 1e3, trap = 1e9;
@@ -129,21 +129,21 @@
 
     // --- Другие формулы ------------------------------------------------------
     shallow('phoenix', 'Феникс', [0, 0], 2.8,
-      escape('vec2 z = p.yx, w = vec2(0);', 'vec2 t = cmul(z,z) + vec2(0.5667,0.) - 0.5*w; w = z; z = t;', '2.')),
+      escape('vec2 z = p.yx, w = vec2(0);', 'vec2 t = cmul(z,z) + vec2(uA,0.) - uB*w; w = z; z = t;', '2.')),
     shallow('lambda', 'Лямбда-множество', [1, 0], 4.2,
       escape('vec2 z = vec2(.5,0);', 'z = cmul(p, cmul(z, vec2(1,0) - z));', '2.')),
     shallow('spider', 'Паук', [-0.6, 0], 3.2,
-      escape('vec2 z = p, c = p;', 'z = cmul(z,z) + c; c = .5*c + z;', '2.')),
+      escape('vec2 z = p, c = p;', 'z = cmul(z,z) + c; c = uHalf*c + z;', '2.')),
     shallow('manowar', 'Мановар', [-0.3, 0], 2.0,
       escape('vec2 z = p, w = p;', 'vec2 t = cmul(z,z) + w + p; w = z; z = t;', '2.')),
     shallow('drop', 'Капля (обратный Мандельброт)', [1.3, 0], 6.0,
       escape('vec2 z = vec2(0), c = cdiv(vec2(1,0), p);', 'z = cmul(z,z) + c;', '2.')),
     shallow('mcmullen3', 'Кольца Макмаллена', [0, 0], 2.6,
-      escape('vec2 z = p;', 'vec2 t = cmul(cmul(z,z),z); z = t + cdiv(vec2(-0.01,0.), t);', '3.')),
+      escape('vec2 z = p;', 'vec2 t = cmul(cmul(z,z),z); z = t + cdiv(vec2(-uRing,0.), t);', '3.')),
     shallow('mcmullen2', 'Ковёр Макмаллена', [0, 0], 2.6,
-      escape('vec2 z = p;', 'vec2 t = cmul(z,z); z = t + cdiv(vec2(-0.0625,0.), t);', '2.')),
+      escape('vec2 z = p;', 'vec2 t = cmul(z,z); z = t + cdiv(vec2(-uRing,0.), t);', '2.')),
     shallow('glynn', 'Дерево Глинна', [0, 0], 2.4,
-      escape('vec2 z = p;', 'z = cpow(z, 1.5) - vec2(.2,0);', '1.5')),
+      escape('vec2 z = p;', 'z = cpow(z, 1.5) - vec2(uA,0);', '1.5')),
     shallow('barnsley', 'Барнсли', [0, 0], 3.4, `
       vec4 fractal(vec2 d){
         vec2 c = uCenter + d, z = c; float prev = length(z), trap = 1e9;
@@ -159,7 +159,7 @@
       vec4 fractal(vec2 d){
         vec2 z = uCenter + d; float prev = 1., trap = 1e9;
         for (int n = 0; n < uMaxIter; n++) {
-          z = cmul(vec2(1., .3), csin(z));
+          z = cmul(vec2(1., uA), csin(z));
           float m = 1. + abs(z.y); trap = min(trap, length(z));
           if (m > 30.) return vec4(float(n) + cross01(prev, m, 30.), trap, 0., 0.);
           prev = m;
@@ -206,7 +206,7 @@
       vec4 fractal(vec2 d){
         vec2 z = uCenter + d; float acc = 0., prev = 0., trap = 1e9;
         for (int n = 0; n < 13; n++) {
-          z = abs(z) / max(dot(z,z), 1e-9) - vec2(.72, .58);
+          z = abs(z) / max(dot(z,z), 1e-9) - vec2(uA, uB);
           float l = length(z);
           acc += exp(-1. / max(abs(l - prev), 1e-4)); prev = l; trap = min(trap, l);
         }
@@ -217,7 +217,7 @@
     shallow('apollonian', 'Сетка Аполлония', [0.5, 0.5], 3.0, geometric(`
       for (int n = 0; n < 12; n++) {
         z = -1. + 2.*fract(.5*z + .5);
-        float r2 = max(dot(z,z), 1e-9), k = 1.15 / r2;
+        float r2 = max(dot(z,z), 1e-9), k = uK / r2;
         z *= k; scale *= k; trap = min(trap, r2);
       }
       float dist = .25*min(abs(z.x), abs(z.y)) / scale;`), geo),

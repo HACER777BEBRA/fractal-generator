@@ -23,7 +23,7 @@
     grass: [FRAG + NOISE + `void main(){ vec2 u = UV; float y = u.y + .5, a = 0.; for (int k = 0; k < 3; k++) { float f = 26. + 15.*float(k), x = u.x*f + 7.*float(k) + (y*y*14.)*(noise(vec3(u.x*3., uTime*.25, float(k))) + .2); float i = floor(x); vec3 h = hash3(vec3(i, float(k), 8.)); float top = .05 + .17*h.x*h.x; a = max(a, step(y, top)*smoothstep(.42*(1. - y/top) + .03, .42*(1. - y/top), abs(x - i - .5))); } outColor = vec4(palette(uPhase)*.006*a, a); }`],
   }, (ctx, s) => {
     const f = swap(() => ctx.target(64, 48, { full: true })), n = 64 * 48; ctx.clear(f.a);
-    let frame = 0; const link = () => Math.min(2.4, 0.1 + s.age * 0.07);
+    let frame = 0; const link = () => s.knob('uLink', Math.min(2.4, 0.1 + s.age * 0.07));
     return {
       step(t) { ctx.run('live', f.b, { uFrame: ++frame, uLink: link() }, { uState: f.a }, { time: t }); f.flip(); },
       draw(out) {
@@ -41,7 +41,7 @@
   grid({
     id: 'snowflake', name: 'Рождение снежинки', group: 'life', duration: 50, h: 760, square: true, relief: 0.012,
     params: (s) => {
-      const uWet = 0.3 + s.rand() * 0.22; // во влажном воздухе лёд растёт быстрее: число шагов подобрано, чтобы снежинка успевала вырасти
+      const uWet = s.knob('uWet', 0.3 + s.rand() * 0.22); // во влажном воздухе лёд растёт быстрее: число шагов подобрано, чтобы снежинка успевала вырасти
       return { uWet, uGain: 0.0002 + s.rand() * 0.0007, turn: [s.rand(), s.rand()], rate: 0.25 / (0.023 * Math.pow(uWet / 0.3, 2.53)) };
     },
     tick(p, t) { // погода меняется — меняется и форма лучей
@@ -77,16 +77,16 @@
         vD = o.y; float on = step(q.x, uWhen.x), tip = exp(-max(uWhen.x - q.x, 0.)*14.); vK = on*(q.z > .5 ? .1 + .6*tip*step(uWhen.x, 1.) + uWhen.y : (.07 + .5*tip)*step(uWhen.x, 1.02) + .5*uWhen.y*q.y);
         vCol = mix(vec3(1.), bright(uPhase + .5), .55); vec2 p = mix(s.xy, s.zw, o.x) + vec2(-d.y, d.x)*o.y*r; gl_Position = vec4(p*2.*vec2(uRes.y/uRes.x, 1.), 0., 1.); }`],
   }, (ctx, s) => {
-    const R = (a, b) => a + s.rand() * (b - a), asp = ctx.w / ctx.h, strikes = [];
+    const R = (a, b) => a + s.rand() * (b - a), asp = ctx.w / ctx.h, strikes = [], mess = s.knob('mess', 0.75), branch = s.knob('branch', 0.085);
     for (let at = 0.8; at < 47; at += R(1.3, 3.6)) {
       const seg = [], x0 = R(-0.42, 0.42) * asp;
       const walk = (x, y, dir, born, size, depth) => {
         let lean = R(-0.5, 0.5);
         for (let i = 0; i < 400 && y > -0.41; i++) {
-          const len = R(0.006, 0.016), a = dir + lean + R(-0.75, 0.75), nx = x + Math.sin(a) * len, ny = y - Math.cos(a) * len;
+          const len = R(0.006, 0.016), a = dir + lean + R(-mess, mess), nx = x + Math.sin(a) * len, ny = y - Math.cos(a) * len;
           lean = lean * 0.94 + R(-0.17, 0.17); born += len * (depth ? 1.25 : 1.1);
           seg.push([x, y, nx, ny, born, size, depth ? 0 : 1, 0]); x = nx; y = ny;
-          if (depth < 4 && s.rand() < (depth ? 0.045 : 0.085)) walk(x, y, dir + R(0.35, 1) * (s.rand() < 0.5 ? -1 : 1), born, size * R(0.35, 0.6), depth + 1);
+          if (depth < 4 && s.rand() < (depth ? 0.045 : branch)) walk(x, y, dir + R(0.35, 1) * (s.rand() < 0.5 ? -1 : 1), born, size * R(0.35, 0.6), depth + 1);
           if (depth) { size *= 0.982; if (s.rand() < 0.02 || size < 0.05) break; } else dir *= 0.97;
         }
         return born;
@@ -113,9 +113,10 @@
   // --- Игра «Жизнь» со следами ---------------------------------------------------------------------
   grid({
     id: 'conway', name: 'Игра «Жизнь»', group: 'life', duration: 50, h: 216, rate: 0.34,
-    init: 'void main(){ seedRandom(); vec2 p = gl_FragCoord.xy; float a = noise(vec3(p*.035 + uSeed, 1.)); outColor = vec4(step(rnd(), .36*smoothstep(-.12, .1, a)), 0., 0., 0.); }',
+    init: 'void main(){ seedRandom(); vec2 p = gl_FragCoord.xy; float a = noise(vec3(p*.035 + uSeed, 1.)); outColor = vec4(step(rnd(), uFull*smoothstep(-.12, .1, a)), 0., 0., 0.); }',
     step: `void main(){ BEGIN seedRandom(); float n = 0.; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) if (x != 0 || y != 0) n += at(x,y).x;
-      float a = n == 3. || (n == 2. && c.x > .5) ? 1. : 0.; vec2 q = gl_FragCoord.xy - uRes*hash3(vec3(floor(uFrame/28.), uSeed)).xy; if (mod(uFrame, 28.) < 1. && dot(q,q) < 90.) a = step(rnd(), .4); // новые семена
+      float a = n == 3. || (n == 2. && c.x > .5) ? 1. : 0.; vec2 q = gl_FragCoord.xy - uRes*hash3(vec3(floor(uFrame/28.), uSeed)).xy; if (mod(uFrame, 28.) < 1. && dot(q,q) < 90.*uSow) a = step(rnd(), .4); // новые семена
+      if (uNoise > 0. && rnd() < uNoise) a = 1. - a;
       outColor = vec4(a, max(c.y*.965, a), a > .5 ? min(c.z + .02, 1.) : c.z*.97, 0.); }`,
     look: `void main(){ ivec2 n = textureSize(uTex, 0); vec2 p = gl_FragCoord.xy/uRes*vec2(n), i = floor(p), f = p - i - .5; vec4 c = texelFetch(uTex, ivec2(i), 0), b = texture(uTex, gl_FragCoord.xy/uRes);
       float px = float(n.y)/uRes.y, box = smoothstep(.43 + px, .43 - px, max(abs(f.x), abs(f.y)));
@@ -129,7 +130,7 @@
     params: (s) => ({ uN: [8, 9][Math.floor(s.rand() * 2)] }),
     init: 'uniform float uN; void main(){ seedRandom(); outColor = vec4(floor(rnd()*uN), 0., 0., 0.); }',
     step: `uniform float uN; void main(){ BEGIN float next = mod(c.x + 1., uN), n = 0.; for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) n += float(at(x,y).x == next);
-      if (n >= 5.) { c.x = next; c.y = 1.; } else c.y *= .9; float a = 6.2831853*c.x/uN; c.zw = mix(c.zw, vec2(cos(a), sin(a)), .22); outColor = c; }`,
+      if (n >= uNeed) { c.x = next; c.y = 1.; } else c.y *= .9; if (uNoise > 0.) { seedRandom(); if (rnd() < uNoise) c.x = floor(rnd()*uN); } float a = 6.2831853*c.x/uN; c.zw = mix(c.zw, vec2(cos(a), sin(a)), .22); outColor = c; }`,
     look: `void main(){ vec4 c = bicubic(uTex, gl_FragCoord.xy/uRes); float a = atan(c.w, c.z)/6.2831853, k = length(c.zw), s = .5 + .5*sin(a*6.2831853);
       outColor = vec4(.5*s*k, uPhase + a, .12 + .75*min(k*1.3, 1.)*(.45 + .55*s), .3*pow(s, 7.)*k); }`,
     facts: (p) => [`цветов в круге: ${p.uN}`],
@@ -158,9 +159,9 @@
       float B(ivec2 p){ return texelFetch(uTex, clamp(p, ivec2(0), ivec2(uRes) - 1), 0).x; }
       void main(){ ivec2 p = ivec2(gl_FragCoord.xy); seedRandom(); vec4 c = texelFetch(uTex, p, 0), f = F(p); float inl = F(p - ivec2(1,0)).y, inr = F(p + ivec2(1,0)).x, inb = F(p - ivec2(0,1)).w, inu = F(p + ivec2(0,1)).z;
         float old = c.y; c.y = max(c.y + .16*(inl + inr + inb + inu - dot(f, vec4(1))), 0.); float d = max(.5*(old + c.y), .004); vec2 v = .5*vec2(inl - f.x + f.y - inr, inb - f.z + f.w - inu)/d; v = clamp(v, -5., 5.);
-        vec2 g = .5*vec2(B(p + ivec2(1,0)) - B(p - ivec2(1,0)), B(p + ivec2(0,1)) - B(p - ivec2(0,1))); float s = length(g)/sqrt(1. + dot(g,g)), can = .055*max(s, .04)*length(v)*min(c.y*22., 1.), k = can - c.z, m = k > 0. ? .32*k : .12*k;
+        vec2 g = .5*vec2(B(p + ivec2(1,0)) - B(p - ivec2(1,0)), B(p + ivec2(0,1)) - B(p - ivec2(0,1))); float s = length(g)/sqrt(1. + dot(g,g)), can = uCut*.055*max(s, .04)*length(v)*min(c.y*22., 1.), k = can - c.z, m = k > 0. ? .32*k : .12*k;
         float mean = .25*(B(p + ivec2(1,0)) + B(p - ivec2(1,0)) + B(p + ivec2(0,1)) + B(p - ivec2(0,1))); c.x -= m; c.z += m; c.x += (mean - c.x)*.0025*smoothstep(.8, 2., length(g)); // крутые склоны осыпаются
-        c.y = c.y*.9965 + .00042*(1. + noise(vec3(gl_FragCoord.xy*.02, uTime*.3))); c.w = mix(c.w, length(v)*min(c.y*4., 1.), .02); outColor = c; }`],
+        c.y = c.y*.9965 + uRain*.00042*(1. + noise(vec3(gl_FragCoord.xy*.02, uTime*.3))); c.w = mix(c.w, length(v)*min(c.y*4., 1.), .02); outColor = c; }`],
     speed: [FRAG + `uniform sampler2D uFlux, uTex; vec4 F(ivec2 p){ return texelFetch(uFlux, clamp(p, ivec2(0), ivec2(uRes) - 1), 0); }
       void main(){ ivec2 p = ivec2(gl_FragCoord.xy); vec4 f = F(p); float d = max(texelFetch(uTex, p, 0).y, .004); outColor = vec4(clamp(.5*vec2(F(p - ivec2(1,0)).y - f.x + f.y - F(p + ivec2(1,0)).x, F(p - ivec2(0,1)).w - f.z + f.w - F(p + ivec2(0,1)).z)/d, -5., 5.), 0., 0.); }`],
     carry: [FRAG + 'uniform sampler2D uTex, uMove; void main(){ ivec2 p = ivec2(gl_FragCoord.xy); vec4 c = texelFetch(uTex, p, 0); c.z = texture(uTex, (gl_FragCoord.xy - texelFetch(uMove, p, 0).xy*.16)/uRes).z; outColor = c; }'],
@@ -187,7 +188,7 @@
   push({ id: 'turing', name: 'Живой орнамент', group: 'life', duration: 50 }, {
     init: [FRAG + RANDOM + 'void main(){ seedRandom(); outColor = vec4(rnd()*2. - 1., 0., 0., 0.); }'],
     grow: [FRAG + RANDOM + `uniform sampler2D uTex; uniform float uSpin, uFold; float avg(vec2 q, float r){ float l = max(log2(r) - .7, 0.), s = textureLod(uTex, q, l).x; for (int i = 0; i < 12; i++) { float a = float(i)*.5236 + uSpin, k = mod(float(i), 2.) < .5 ? .85 : .45; s += textureLod(uTex, q + k*r*vec2(cos(a), sin(a))/uRes, l).x; } return s/13.; }
-      void main(){ vec2 q = gl_FragCoord.xy/uRes; vec4 c = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0); float R = 64., best = 9., add = 0., hue = 0., g = .05;
+      void main(){ vec2 q = gl_FragCoord.xy/uRes; vec4 c = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0); float R = uBig, best = 9., add = 0., hue = 0., g = uPace;
         for (int i = 0; i < 6; i++) { float a = avg(q, R), b = avg(q, R*2.), v = abs(a - b); if (v < best) { best = v; add = a > b ? g : -g; hue = float(i)/5.; } R *= .5; g *= .82; }
         float top = max(textureLod(uTex, vec2(.5), 12.).z*2.2, .2); outColor = vec4(clamp((c.x + add)/max(top, .9), -1.4, 1.4), mix(c.y, hue, .06), abs(c.x), 0.); }`],
     look: [FRAG + BICUBIC + `uniform sampler2D uTex; void main(){ vec2 q = gl_FragCoord.xy/uRes; vec4 c = bicubic(uTex, q); float a = c.x*.5 + .5; outColor = vec4(a*.8, uPhase + .55*c.y + .3*a + uTime*.004, .08 + .8*a, .4*pow(clamp(a, 0., 1.), 5.) + .1*smoothstep(.35, .0, abs(c.x))); }`],
@@ -205,11 +206,11 @@
     id: 'forest', name: 'Лес и пожары', group: 'life', duration: 50, h: 400, rate: 0.75, warm: 160, relief: 0.012,
     params: (s) => ({ uWind: [(s.rand() - 0.5) * 0.7, (s.rand() - 0.5) * 0.7] }),
     init: 'void main(){ seedRandom(); outColor = vec4(rnd() < .55 ? .2 + .8*rnd() : 0., 0., 0., rnd()); }', // x дерево, y огонь, z пепел
-    step: `uniform vec2 uWind; void main(){ BEGIN seedRandom(); float heat = 0.; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) heat += step(.35, at(x,y).y)*max(1. - dot(uWind, vec2(x,y)), .1);
+    step: `uniform vec2 uWind; void main(){ BEGIN seedRandom(); float heat = 0.; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) heat += step(.35, at(x,y).y)*max(1. - uBlow*dot(uWind, vec2(x,y)), .1);
       float grow = .008*(1. + 1.6*noise(vec3(gl_FragCoord.xy*.022 + uSeed, 1.)));
       if (c.y > .02) { c.y -= .085; c.x = max(c.x - .13, 0.); c.z = 1.; if (c.y <= .02) { c.y = 0.; c.x = 0.; } }
-      else if (c.x > .12 && (rnd() < 1. - exp(-heat*.34*smoothstep(.05, .5, c.x)) || rnd() < 7e-7)) c.y = 1.;
-      else if (c.x > 0.) c.x = min(c.x + .008, 1.); else if (rnd() < grow*2.4) c.x = .03;
+      else if (c.x > .12 && (rnd() < 1. - exp(-heat*.34*smoothstep(.05, .5, c.x)) || rnd() < 7e-7*uSpark)) c.y = 1.;
+      else if (c.x > 0.) c.x = min(c.x + .008, 1.); else if (rnd() < grow*2.4*uGrow) c.x = .03;
       c.z *= .985; outColor = c; }`,
     look: `void main(){ vec2 q = gl_FragCoord.xy/uRes; vec4 c = bicubic(uTex, q), n = texelFetch(uTex, ivec2(q*vec2(textureSize(uTex, 0))), 0); float tree = c.x*(.75 + .5*n.w), hill = noise(vec3(UV*3. + uSeed, 1.));
       outColor = vec4(tree*.5 + .5*hill, mix(uPhase + .62, uPhase + .16 + .22*tree + .1*n.w, smoothstep(.0, .2, c.x)), .07 + 1.05*tree*(1. - .8*c.z) , c.y*1.3*(.7 + .6*n.w) + .13*c.z*c.z); }`,

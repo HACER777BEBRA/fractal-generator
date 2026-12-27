@@ -21,7 +21,7 @@
                  + .05*(T(p + ivec2(1,1), n) + T(p + ivec2(-1,1), n) + T(p + ivec2(1,-1), n) + T(p + ivec2(-1,-1), n)) - c;
           vec2 q = gl_FragCoord.xy/uRes.y*3.; // правила плавно меняются по полю: рядом живут разные узоры
           float m = .5 + .5*sin(q.x*1.3 + uTime*.05 + 1.7*sin(q.y*1.1 - uTime*.04) + uSeed.x);
-          vec2 fk = mix(uKinds.xy, uKinds.zw, smoothstep(.2, .8, m)); float r = c.x*c.y*c.y;
+          vec2 fk = mix(uKinds.xy, uKinds.zw, smoothstep(.2, .8, m)); fk.x += uFeed; float r = c.x*c.y*c.y;
           outColor = vec4(clamp(c + vec2(l.x - r + fk.x*(1. - c.x), .5*l.y + r - (fk.x + fk.y)*c.y), 0., 1.), 0., 0.);
         }`],
       look: [FRAG + BICUBIC + `uniform sampler2D uTex;
@@ -33,7 +33,8 @@
       const h = 480, w = Math.round(h * ctx.w / ctx.h);
       let a = ctx.target(w, h, { full: true, linear: true }), b = ctx.target(w, h, { full: true, linear: true });
       const coral = [0.0545, 0.062], maze = [0.029, 0.057], cells = [0.0367, 0.0649], worms = [0.046, 0.063], waves = [0.026, 0.055];
-      const uKinds = pick(s, [[coral, maze], [cells, coral], [worms, cells], [maze, worms], [coral, waves]]).flat();
+      const pairs = [[coral, maze], [cells, coral], [worms, cells], [maze, worms], [coral, waves]];
+      const uKinds = pairs[s.knob('pair', Math.floor(s.rand() * 5), ['кораллы и лабиринт', 'клетки и кораллы', 'черви и клетки', 'лабиринт и черви', 'кораллы и волны'])].flat();
       ctx.run('init', a, { uSeed: s.seed });
       const react = (t, n) => { for (let i = 0; i < n; i++) { ctx.run('react', b, { uKinds, uSeed: s.seed }, { uTex: a }, { time: t }); [a, b] = [b, a]; } };
       return {
@@ -81,11 +82,11 @@
       let a = ctx.target(n, m, { full: true }), b = ctx.target(n, m, { full: true });
       let f = ctx.target(w, h, { repeat: true }), g = ctx.target(w, h, { repeat: true });
       ctx.clear(a, [0, 0, 0, 0]); ctx.clear(f, [0, 0, 0, 0]);
-      const uRule = pick(s, [[11, 0.45, 0.5, 1.1], [17, 0.6, 0.35, 1.3], [9, 0.8, 0.65, 1.0], [22, 0.35, 0.3, 1.4]]);
+      const kind = pick(s, [[11, 0.45, 0.5, 1.1], [17, 0.6, 0.35, 1.3], [9, 0.8, 0.65, 1.0], [22, 0.35, 0.3, 1.4]]), rule = () => ['see', 'angle', 'turn', 'pace'].map((k, i) => s.knob(k, kind[i]));
       let frame = 0;
       return {
         step(t) {
-          ctx.run('agents', b, { uFrame: ++frame, uRule, uSize2: [w, h] }, { uState: a, uField: f }, { time: t }); [a, b] = [b, a];
+          ctx.run('agents', b, { uFrame: ++frame, uRule: rule(), uSize2: [w, h] }, { uState: a, uField: f }, { time: t }); [a, b] = [b, a];
           ctx.run('deposit', f, {}, { uState: a }, { blend: 'add', points: n * m });
           ctx.run('diffuse', g, {}, { uTex: f }); [f, g] = [g, f];
         },
@@ -104,12 +105,12 @@
       jets: [FLUID + `uniform vec3 uJet[5]; uniform vec3 uPush[5]; uniform float uInk;
         void main(){ vec4 c = texture(uTex, Q); vec2 p = (Q - .5)*vec2(uAspect, 1.);
           for (int i = 0; i < 5; i++) { vec2 d = p - uJet[i].xy; float g = exp(-dot(d,d)/uJet[i].z)*uPush[i].z;
-            c.rgb += uInk > .5 ? bright(uPhase + float(i)*.19 + uTime*.02)*g*.075 : vec3(uPush[i].xy, 0.)*g; }
+            c.rgb += uInk > .5 ? bright(uPhase + float(i)*.19 + uTime*.02)*g*.075 : vec3(uPush[i].xy, 0.)*g*uForce; }
           outColor = c; }`],
       curl: [FLUID + 'void main(){ outColor = vec4(texture(uVel, E(1,0)).y - texture(uVel, E(-1,0)).y - texture(uVel, E(0,1)).x + texture(uVel, E(0,-1)).x); }'],
       swirl: [FLUID + `void main(){ float c = texture(uTex, Q).x;
         vec2 f = vec2(abs(texture(uTex, E(0,1)).x) - abs(texture(uTex, E(0,-1)).x), abs(texture(uTex, E(-1,0)).x) - abs(texture(uTex, E(1,0)).x));
-        f *= c*5./(length(f) + 1e-4); vec2 q = min(Q, 1. - Q); float wall = smoothstep(0., .03, min(q.x, q.y));
+        f *= c*uCurl/(length(f) + 1e-4); vec2 q = min(Q, 1. - Q); float wall = smoothstep(0., .03, min(q.x, q.y));
         outColor = vec4(clamp((texture(uVel, Q).xy + f/60.)*wall, -4., 4.), 0., 0.); }`],
       div: [FLUID + 'void main(){ outColor = vec4(.5*(texture(uVel, E(1,0)).x - texture(uVel, E(-1,0)).x + texture(uVel, E(0,1)).y - texture(uVel, E(0,-1)).y)); }'],
       jacobi: [FLUID + 'void main(){ outColor = vec4((texture(uTex, E(1,0)).x + texture(uTex, E(-1,0)).x + texture(uTex, E(0,1)).x + texture(uTex, E(0,-1)).x - texture(uVel, Q).x)*.25); }'],
@@ -176,7 +177,7 @@
           if (!ice(p)) {
             ivec2 d = ivec2(int(rnd()*3.), int(rnd()*3.)) - 1, n = ivec2(uSize2), q = (p + d + n) % n;
             if (!ice(q)) p = q;
-            if (ice(p + ivec2(1,0)) || ice(p - ivec2(1,0)) || ice(p + ivec2(0,1)) || ice(p - ivec2(0,1))) s.z = 1.;
+            if (ice(p + ivec2(1,0)) || ice(p - ivec2(1,0)) || ice(p + ivec2(0,1)) || ice(p - ivec2(0,1))) s.z = step(rnd(), uStick);
           } else s.z = 1.;
           outColor = vec4(vec2(p), s.z, 0.);
         }`],
@@ -196,7 +197,7 @@
       let a = ctx.target(n, m, { full: true }), b = ctx.target(n, m, { full: true });
       // пишем и читаем разные текстуры: шейдеру нельзя читать то, что он рисует
       const f = ctx.target(w, h, { mips: true }), g = ctx.target(w, h);
-      const uKind = Math.floor(s.rand() * 3);
+      const uKind = s.knob('uKind', Math.floor(s.rand() * 3), ['точка', 'дно', 'пять зёрен']);
       ctx.run('seed', f, { uKind, uSeed: s.seed }); ctx.run('copy', g, {}, { uTex: f });
       let frame = 0;
       return {
@@ -280,10 +281,10 @@
         step() {
           if (n++ % 40 === 0) stamp(s.rand() * w, s.rand() * h, s.rand() * 6.28);
           if (n % 3 === 1) { ctx.run('copy', uCrowd, {}, { uTex: f.a }); ctx.mips(uCrowd); }
-          ctx.run('grow', f.b, { uSigma: 0.015 }, { uTex: f.a, uKernel, uCrowd }); f.flip();
+          ctx.run('grow', f.b, { uSigma: s.knob('uSigma', 0.015) }, { uTex: f.a, uKernel, uCrowd }); f.flip();
         },
         draw(out) { ctx.run('look', out.g, { uSeed: s.seed }, { uTex: f.a }); ctx.run('lit', out.color, { uRelief: 0.02 }, { uG: out.g }); },
-        facts: () => ['правило: рост при плотности соседей 0,15 ± 0,015'],
+        facts: () => [`правило: рост при плотности соседей 0,15 ± ${s.knob('uSigma', 0.015).toFixed(4).replace('.', ',')}`],
       };
     },
   });
@@ -297,11 +298,11 @@
         void main(){
           int me = int(gl_FragCoord.x) + int(gl_FragCoord.y)*int(uRes.x), kind = me % 6; vec4 s = texelFetch(uState, ivec2(gl_FragCoord.xy), 0); seedRandom();
           if (uFrame < 2.) { outColor = vec4(rnd()*uAspect, rnd(), 0., 0.); return; }
-          vec2 world = vec2(uAspect, 1.), f = vec2(0); const float R = .085;
+          vec2 world = vec2(uAspect, 1.), f = vec2(0); float R = uReach;
           for (int i = 0; i < int(uCount); i++) {
             vec2 d = texelFetch(uState, cell(i), 0).xy - s.xy; d -= world*round(d/world); float r2 = dot(d,d);
             if (r2 > R*R || r2 < 1e-9) continue;
-            float r = sqrt(r2), q = r/R, a = uLove[kind*6 + i % 6];
+            float r = sqrt(r2), q = r/R, a = uWild*uLove[kind*6 + i % 6];
             f += d/r*(q < .3 ? 3.2*(q/.3 - 1.) : a*(1. - abs(2.*q - 1.3)/.7));
           }
           s.zw = s.zw*.86 + f*R*.14*(1. + .8*uBass)*.16;
@@ -352,10 +353,10 @@
             n += 1.; mean += d; dir += texelFetch(uVel, c, 0).xyz; float r = sqrt(r2); away -= d/r*max(0., 1. - r/.05);
           }
           vec3 a = vec3(0);
-          if (n > 0.) a = mean/n*clamp(4.*(1. - n/16.), -9., 4.) + (dir/n - v)*2.4 + away*.9; // в тесноте расходятся
+          if (n > 0.) a = mean/n*clamp(uTogether*(1. - n/16.), -9., 4.) + (dir/n - v)*uAlign + away*.9; // в тесноте расходятся
           vec3 home = vec3(.2*sin(uTime*.21 + uSeed.x), .1*sin(uTime*.33 + uSeed.y) + .06, .16*sin(uTime*.17 + 2.) + .1);
           a -= (p - home)*(.7 + 6.*dot(p - home, p - home)); a.y -= (p.y - home.y)*.8;
-          vec3 h = p - uHawk; a += h/(dot(h,h) + .004)*.05*smoothstep(.35, .1, length(h)); // хищник
+          vec3 h = p - uHawk; a += h/(dot(h,h) + .004)*uFear*smoothstep(.35, .1, length(h)); // хищник
           a += 1.1*vec3(noise(vec3(p.xy*2.2, uTime*.25)), .6*noise(vec3(p.yz*2.2 + 9., uTime*.25)), noise(vec3(p.zx*2.2 + 17., uTime*.25)));
           v += a*.016; float l = length(v); v *= clamp(l, .24, .5)/max(l, 1e-6);
           outColor = vec4(v, 0.);
@@ -421,9 +422,9 @@
     },
     create(ctx, s) {
       const h = 420, w = Math.round(h * ctx.w / ctx.h), f = swap(() => ctx.target(w, h, { full: true, linear: true }));
-      const uRule = [[0.75, 0.01], [0.8, 0.02], [0.7, 0.01], [0.9, 0.06]][Math.floor(s.rand() * 4)];
+      const kind = [[0.75, 0.01], [0.8, 0.02], [0.7, 0.01], [0.9, 0.06]][Math.floor(s.rand() * 4)];
       ctx.run('init', f.a, { uSeed: s.seed });
-      const go = (n) => { for (let i = 0; i < n; i++) { ctx.run('wave', f.b, { uRule }, { uTex: f.a }); f.flip(); } };
+      const go = (n) => { const uRule = [s.knob('tire', kind[0]), s.knob('gate', kind[1])]; for (let i = 0; i < n; i++) { ctx.run('wave', f.b, { uRule }, { uTex: f.a }); f.flip(); } };
       return { warm: [140, () => go(8)], step: () => go(7),
         draw(out) { ctx.run('look', out.g, {}, { uTex: f.a }); ctx.run('lit', out.color, { uRelief: 0.03 }, { uG: out.g }); } };
     },
@@ -450,7 +451,7 @@
     create(ctx, s) {
       const h = 560, w = Math.round(h * ctx.w / ctx.h), f = swap(() => ctx.target(w, h, { full: true }));
       ctx.clear(f.a);
-      const cx = Math.floor(w / 2), cy = Math.floor(h / 2), many = s.rand() < 0.5, d = 46;
+      const cx = Math.floor(w / 2), cy = Math.floor(h / 2), many = s.knob('many', +(s.rand() < 0.5), ['в одну точку', 'в четыре точки']) === 1, d = 46;
       const at = many ? [[cx - d, cy], [cx + d, cy], [cx, cy - d], [cx, cy + d]] : [[cx, cy], [-9, -9], [-9, -9], [-9, -9]];
       const grain = many ? 1 : 4;
       const uDrop = { vec4: at.flatMap((p) => [...p, grain, 0]) };

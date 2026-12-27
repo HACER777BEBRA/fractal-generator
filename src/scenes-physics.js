@@ -24,7 +24,7 @@
             if (d > 2.5 && d < 11.) {
               float T = uTime/14., k = fract(T), m = fract(T + .5); // закрутка постепенно обновляется
               float g = mix(gas(c.xz, d, (k - .5)*14.), gas(c.xz, d, (m - .5)*14.) , abs(k*2. - 1.));
-              float heat = pow(2.6/d, 1.6), dens = smoothstep(2.5, 3.2, d)*smoothstep(11., 6., d)*clamp(.62 + 1.5*g, 0., 1.);
+              float heat = pow(2.6/d, 1.6), dens = smoothstep(2.5, 3.2, d)*smoothstep(11., 6., d)*clamp(uDense + 1.5*g, 0., 1.);
               vec3 way = normalize(vec3(-c.z, 0., c.x)); float beam = pow(max(1. + 1.5*dot(way, -normalize(v))/sqrt(d), .1), 3.); // к нам — ярче
               vec3 tone = mix(bright(uPhase + .1 + .05*d), vec3(1.,.93,.82), clamp(heat*beam*.22, 0., .7));
               col += see*tone*dens*heat*pow(beam, .75)*(.62 + .6*uBass); see *= 1. - .8*dens;
@@ -64,7 +64,7 @@
     const k = Math.min(1, 1440 / ctx.h), acc = ctx.target(Math.round(ctx.w * k), Math.round(ctx.h * k), { mips: true });
     [pos.a, vel.a, acc].forEach((t) => ctx.clear(t));
     const R = (a, b) => a + s.rand() * (b - a), axis = () => KIT.V.norm([R(-0.7, 0.7), R(0.4, 1), R(-0.7, 0.7)]);
-    const m = [0.0062, 0.0042], off = R(0.12, 0.22), v0 = R(0.065, 0.08), turn = R(0, 6.28), side = s.rand() < 0.5 ? -1 : 1;
+    const m = [0.0062, s.knob('mass', 0.0042)], off = s.knob('off', R(0.12, 0.22)), v0 = s.knob('pace', R(0.065, 0.08)), turn = R(0, 6.28), side = s.rand() < 0.5 ? -1 : 1;
     const c = [[-0.36, -off * 0.4 * side, 0], [0.54, off * 0.6 * side, R(-0.1, 0.1)]], v = [[v0 * 0.39, 0, 0], [-v0 * 0.61, 0, 0]], ax = [axis(), axis()];
     let frame = 0, gap = 0;
     const flat = () => ({ uCore: { vec3: c.flat() }, uCoreV: { vec3: v.flat() }, uAxis: { vec3: ax.flat() }, uMass: m, uFrame: frame });
@@ -116,7 +116,7 @@
   // --- Двойной маятник: у каждой точки свои начальные углы, и все качаются разом -----------
   grid({
     id: 'double-pendulum', name: 'Двойной маятник', group: 'physics', duration: 30, h: 810, rate: 1, relief: 0.004,
-    init: 'void main(){ outColor = vec4(UV*6.2831853*.98 + vec2(.0, .0), 0., 0.); }',
+    init: 'void main(){ outColor = vec4(UV*6.2831853*uWide, uKick, 0.); }',
     step: `vec4 f(vec4 s){ float d = s.x - s.y, c = cos(d), n = sin(d), q = 3. - cos(2.*d);
         return vec4(s.zw, (-3.*sin(s.x) - sin(s.x - 2.*s.y) - 2.*n*(s.w*s.w + s.z*s.z*c))/q, (2.*n*(2.*s.z*s.z + 2.*cos(s.x) + s.w*s.w*c))/q); }
       void main(){ BEGIN float h = .021; vec4 a = f(c), b = f(c + .5*h*a), d = f(c + .5*h*b), e = f(c + h*d); outColor = c + h/6.*(a + 2.*b + 2.*d + e); }`,
@@ -145,13 +145,13 @@
     lit: [LIT],
   }, (ctx, s) => {
     const h = 360, w = Math.round(h * ctx.w / ctx.h), f = swap(() => ctx.target(w, h, { full: true, linear: true })), uWall = ctx.target(w, h);
-    const uKind = Math.floor(s.rand() * 3), PERIOD = 14;
+    const uKind = s.knob('uKind', Math.floor(s.rand() * 3), ['две щели', 'решётка', 'барьер']), PERIOD = 14;
     ctx.run('wall', uWall, { uKind });
     let shot = -1, n = 0;
     return {
       step(t) {
         const k = Math.floor(t / PERIOD);
-        if (k !== shot) { shot = k; const y = 0.5 + (k ? 0.18 * (s.rand() - 0.5) : 0), sp = 0.62 + 0.12 * s.rand(); ctx.run('launch', f.a, { uGo: [w * 0.17, h * y, sp, (0.5 - y) * sp * 1.6] }); }
+        if (k !== shot) { shot = k; const y = 0.5 + (k ? 0.18 * (s.rand() - 0.5) : 0), sp = s.knob('pace', 0.62 + 0.12 * s.rand()); ctx.run('launch', f.a, { uGo: [w * 0.17, h * y, sp, (0.5 - y) * sp * 1.6] }); }
         for (let i = 0; i < 14; i++) { ctx.run('wave', f.b, { uFrame: n++ }, { uTex: f.a, uWall }); f.flip(); }
       },
       draw(out) {
@@ -179,11 +179,11 @@
       project: [FLUID + 'void main(){ outColor = vec4(texture(uVel, Q).xy - .5*vec2(texture(uTex, E(1,0)).x - texture(uTex, E(-1,0)).x, texture(uTex, E(0,1)).x - texture(uTex, E(0,-1)).x), 0., 0.); }'],
       look: [FLUID + BICUBIC + d.lib + d.look], ...(d.relief ? { lit: [LIT] } : {}),
     }, (ctx, s) => {
-      const uAspect = ctx.w / ctx.h, vh = d.h || 256, vw = Math.round(vh * uAspect), dh = Math.min(900, ctx.h), p = d.params(s);
+      const uAspect = ctx.w / ctx.h, vh = d.h || 256, vw = Math.round(vh * uAspect), dh = Math.min(900, ctx.h), p = s.link(d.params(s));
       const v = swap(() => ctx.target(vw, vh)), q = swap(() => ctx.target(vw, vh)), ink = swap(() => ctx.target(Math.round(dh * uAspect), dh)), tmp = ctx.target(vw, vh);
       [v.a, q.a, ink.a].forEach((t) => ctx.clear(t));
       const step = (t) => {
-        if (d.tick) d.tick(p, t);
+        if (d.tick) { d.tick(p, t); s.link(p); }
         const u = { uAspect, uSeed: s.seed, ...p }, o = { time: t };
         ctx.run('advect', v.b, { ...u, uKeep: 1 }, { uVel: v.a, uTex: v.a }); v.flip();
         ctx.run('force', v.b, u, { uVel: v.a, uDye: ink.a }, o); v.flip();
@@ -210,7 +210,7 @@
   fluid({
     id: 'karman', name: 'Вихревая дорожка', group: 'physics', duration: 48, warm: 420, keep: 0.9992, swirl: 1.6, open: true, h: 300,
     params: (s) => {
-      const k = Math.floor(s.rand() * 3), r = 0.05 + s.rand() * 0.02;
+      const k = s.knob('kind', Math.floor(s.rand() * 3), ['один', 'два', 'три']), r = s.knob('r', 0.05 + s.rand() * 0.02);
       const balls = k === 0 ? [[-0.52, 0, r]] : k === 1 ? [[-0.55, 0.17, r * 0.8], [-0.55, -0.17, r * 0.8]] : [[-0.6, 0, r * 0.8], [-0.3, 0.2, r * 0.7], [-0.3, -0.2, r * 0.7]];
       while (balls.length < 3) balls.push([9, 9, 0.01]);
       return { uBall: { vec3: balls.flat() }, kind: ['один столб', 'два столба', 'три столба'][k] };
@@ -251,7 +251,7 @@
         if (r < 1.) {
           vec3 n = vec3(p/R, sqrt(1. - r*r)); float mu = n.z; n.xz = rot(uTime*.02)*n.xz; vec3 q = n*3. + uSeed.xyx;
           vec3 w = vec3(noise(q + t), noise(q + 9. - t), noise(q + 21.)); float g = n3(q*1.3 + w*1.4 + t*.4, 5), cell = abs(noise(n*26. + w*3. + vec3(0,0,uTime*.12))) + .5*abs(noise(n*54. + w*4. + vec3(uTime*.16)));
-          float spot = smoothstep(.27, .42, noise(n*2.6 + uSeed.yxx + 3.) - .25*abs(n.y) + .12*g), fil = pow(max(1. - abs(g)*3.4, 0.), 4.);
+          float spot = smoothstep(.54 - uSpots, .69 - uSpots, noise(n*2.6 + uSeed.yxx + 3.) - .25*abs(n.y) + .12*g), fil = pow(max(1. - abs(g)*3.4, 0.), 4.);
           c = mix(warm_*.5, hot, clamp(.5 + 1.1*g + .3*cell, 0., 1.))*(.45 + 1.05*pow(mu, .55)); c *= .8 + .75*cell; c *= 1. - .88*spot; c += hot*fil*(.7 + uBass)*(1. - spot)*mu + vec3(1.,.9,.75)*.12*mu;
           c += hot*pow(1. - mu, 3.)*.8;
         }
@@ -272,7 +272,7 @@
       vec3 cloud(vec3 n){ float lat = n.y, lon = atan(n.z, n.x); vec3 q = n; q.xz = rot(uTime*(.05 + .02*sin(lat*14.)))*q.xz;
         vec3 sv = vec3(cos(uStorm.y)*cos(uStorm.x), sin(uStorm.y), cos(uStorm.y)*sin(uStorm.x)); sv.xz = rot(-uTime*.05)*sv.xz; vec3 d = (n - sv)*vec3(1., 1.8, 1.); float s = length(d), eye = exp(-s*s*38.);
         float w = noise(q*vec3(5., 14., 5.) + uSeed.xyx) + .5*noise(q*vec3(11., 32., 11.) + 5.) + .25*noise(q*vec3(24., 60., 24.) + 9.);
-        float y = lat*7. + .55*w + 2.*eye*sin(s*26. - uTime*.5) + .3*sin(lat*23.); float b = noise(vec3(y, uSeed)) + .4*noise(vec3(y*2.7, uSeed + 4.));
+        float y = lat*uStripes + .55*w + 2.*eye*sin(s*26. - uTime*.5) + .3*sin(lat*23.); float b = noise(vec3(y, uSeed)) + .4*noise(vec3(y*2.7, uSeed + 4.));
         vec3 c = mix(palette(uPhase + .32 + .3*b), bright(uPhase + .55 + .2*b), .3 + .35*b + .2*w); return mix(c, bright(uPhase + .8), eye*.7)*(.75 + .5*b + .2*w); }
       void main(){
         float a = uTime*.02, e = uTilt + .05*sin(uTime*.06); vec3 ro = vec3(0, sin(e), -cos(e))*(5.2 - .9*sin(uTime*.05)), f = -normalize(ro), r = vec3(1,0,0), u = cross(f, r);

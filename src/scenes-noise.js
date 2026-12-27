@@ -23,18 +23,18 @@
 
   relief('warp', 'Искажённый шум', 0.28, `
     void main(){
-      vec2 p = UV*(1.7 - .4*sin(uTime*.05)) + uSeed; float t = uTime*.045;
+      vec2 p = UV*uZoom*(1.7 - .4*sin(uTime*.05)) + uSeed; float t = uTime*.045;
       vec2 q = vec2(fbm(p, t, 5), fbm(p + 5.2, t + 1.3, 5));
-      vec2 r = vec2(fbm(p + 3.2*q + 1.7, t*1.6, 5), fbm(p + 3.2*q + 8.3, t*1.4, 5));
-      float f = fbm(p + 3.4*r, t, 6);
+      vec2 r = vec2(fbm(p + uFold*q + 1.7, t*1.6, 5), fbm(p + uFold*q + 8.3, t*1.4, 5));
+      float f = fbm(p + 1.06*uFold*r, t, 6);
       outColor = vec4(f, uPhase + f*1.1 + r.x*.8 + uTime*.006, .55 + 1.3*length(q) + .8*f,
                       .5*pow(clamp(r.y*1.6 + .1, 0., 1.), 2.));
     }`);
 
   relief('ridged', 'Энергетические жилы', 0.07, `
     void main(){
-      vec2 p = UV*1.5 + uSeed + uTime*vec2(.02, .013); float t = uTime*.06;
-      p += .35*vec2(fbm(p*1.3, t, 3), fbm(p*1.3 + 9.1, t, 3));
+      vec2 p = UV*uZoom*1.5 + uSeed + uTime*vec2(.02, .013); float t = uTime*.06;
+      p += uFold*vec2(fbm(p*1.3, t, 3), fbm(p*1.3 + 9.1, t, 3));
       float s = 0., a = .55, w = 1., e = 0.; vec2 z = p;
       for (int i = 0; i < 6; i++) {
         float v = abs(noise(vec3(z, t + float(i)*3.7))), n = 1. - v*2.2;
@@ -46,7 +46,7 @@
     }`);
 
   relief('voronoi', 'Живые клетки', 0.12, `
-    vec2 site(vec2 c){ vec3 h = hash3(vec3(c, 7.)); return .5 + .42*sin(uTime*(.25 + .35*h.z) + 6.2831*h.xy); }
+    vec2 site(vec2 c){ vec3 h = hash3(vec3(c, 7.)); return .5 + uMess*sin(uTime*(.25 + .35*h.z) + 6.2831*h.xy); }
     vec4 cells(vec2 p){ // расстояние до центра, до стенки, случайные числа клетки
       vec2 n = floor(p), f = p - n, mg, mr; float md = 9.;
       for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
@@ -60,7 +60,7 @@
       return vec4(sqrt(md), e, hash3(vec3(n + mg, 3.)).xy);
     }
     void main(){
-      vec2 p = UV*4.2 + uSeed + uTime*.03; p += .22*vec2(noise(vec3(p*1.4, uTime*.1)), noise(vec3(p*1.4 + 4., uTime*.1)));
+      vec2 p = UV*uCells + uSeed + uTime*.03; p += .22*vec2(noise(vec3(p*1.4, uTime*.1)), noise(vec3(p*1.4 + 4., uTime*.1)));
       vec4 a = cells(p), b = cells(p*3.1 + 11.);
       float dome = smoothstep(0., .4, a.y), pulse = .5 + .5*sin(uTime*(.3 + a.w) + a.z*30.);
       float vein = exp(-b.y*22.)*(1. - exp(-a.y*9.));
@@ -85,9 +85,9 @@
     programs: {
       gas: [FRAG + NOISE + LAYERS(`
         vec2 q = vec2(fbm(p, .0, 3), fbm(p + 7.7, 0., 3));
-        float d = fbm(p + 1.8*q, uTime*.01, 6), dust = fbm(p*1.7 - 1.5*q + 3., 4., 5);
+        float d = fbm(p + uFold*q, uTime*.01, 6), dust = fbm(p*1.7 - 1.5*q + 3., 4., 5);
         float gas = pow(clamp(d*1.5 + .42, 0., 1.), 2.6);
-        col += w*gas*(palette(uPhase + .5*d + q.x*.9 + .07*id) + .25*bright(uPhase + q.y*.6))*.8*exp(-4.*max(dust, 0.));
+        col += w*gas*(palette(uPhase + .5*d + q.x*.9 + .07*id) + .25*bright(uPhase + q.y*.6))*.8*exp(-uDust*max(dust, 0.));
         veil += w*w*(1. - .7*smoothstep(0., .4, dust)); sum += w*w;`,
       'outColor = vec4(col, veil/sum); // a — сколько света звёзд проходит сквозь пыль')],
       stars: [FRAG + NOISE + BICUBIC + 'uniform sampler2D uGas;\n' + `
@@ -117,10 +117,10 @@
       for (int k = 0; k < 6; k++) {
         float z = float(k), t = uTime*.05, x = p.x*(1. + z*.22) + uSeed.x + z*3.7;
         x += .3*noise(vec3(x*.8, t*2., z)) + .12*noise(vec3(x*2.5, t*4., z + 9.));
-        float base = -.12 + z*.07 + .62*noise(vec3(x*.9, t*1.5, z*5.)) + .2*noise(vec3(x*2.9, t*3., z*5. + 2.)) + .035*noise(vec3(x*9., t*5., z));
+        float base = -.12 + z*.07 + uWave*noise(vec3(x*.9, t*1.5, z*5.)) + .2*noise(vec3(x*2.9, t*3., z*5. + 2.)) + .035*noise(vec3(x*9., t*5., z));
         float y = p.y - base; if (y < -.06) continue;
-        float rays = .45 + .75*noise(vec3(x*16., t*5., z)) + .5*noise(vec3(x*48., t*8., z + 4.));
-        float len = .05 + .2*max(noise(vec3(x*2., t*2., z + 20.)) + .45, 0.);
+        float rays = .45 + uRays*noise(vec3(x*16., t*5., z)) + .5*noise(vec3(x*48., t*8., z + 4.));
+        float len = uTall*(.05 + .2*max(noise(vec3(x*2., t*2., z + 20.)) + .45, 0.));
         float on = smoothstep(-.12, .25, noise(vec3(x*.9, t*1.7, z + 40.)));
         float v = smoothstep(-.03, .012, y)*exp(-max(y, 0.)/len)*max(rays, 0.)*on;
         c += v*mix(bright(uPhase + .03*z), bright(uPhase + .33), smoothstep(0., .3, y))*(1.5 - .13*z);
