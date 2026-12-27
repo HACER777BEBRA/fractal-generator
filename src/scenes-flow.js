@@ -36,6 +36,7 @@ void main(){
         ctx.clear(a, [0, 0, 0, 0]); ctx.clear(acc, [0, 0, 0, 0]);
         let frame = 0;
         const advance = (t) => {
+          if (def.tick) def.tick(extra, t);
           ctx.run('update', b, { uFrame: ++frame, uSeed: s.seed, uAspect: ctx.w / ctx.h, ...extra }, { uState: a }, { time: t });
           [a, b] = [b, a];
         };

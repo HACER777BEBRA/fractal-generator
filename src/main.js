@@ -35,12 +35,13 @@
   // Группы и их доля в показе: фракталов больше, поэтому сначала выбираем группу
   const GROUPS = {
     fractal: { name: 'Фрактал', weight: 3 },
-    space: { name: '3D-фрактал', weight: 1 },
+    physics: { name: 'Космос и физика', weight: 2 },
+    space: { name: 'Объёмный мир', weight: 2 },
     noise: { name: 'Случайный шум', weight: 1 },
     flow: { name: 'Поток частиц', weight: 2 },
-    life: { name: 'Самоорганизация', weight: 2 },
+    life: { name: 'Самоорганизация', weight: 3 },
     wave: { name: 'Волны и свет', weight: 1 },
-    geometry: { name: 'Геометрия', weight: 1 },
+    geometry: { name: 'Геометрия', weight: 2 },
   };
   for (const f of FRACTALS) f.group = 'fractal';
   const CATALOG = [...FRACTALS, ...SCENES];
@@ -150,7 +151,7 @@
     const { w, h } = buffers, own = (t) => { s.owned.push(t); return t; };
     s.owned = []; s.aspect = w / h;
     return s.f.create({
-      w, h, clear: E.clear, mips: E.mips, audio,
+      w, h, clear: E.clear, mips: E.mips, write: E.write, audio,
       target: (tw, th, o) => own(E.target(tw, th, o)),
       data: (tw, th, a) => own(E.data(tw, th, a)),
       // Один проход: программа, куда рисуем, числа, текстуры

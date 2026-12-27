@@ -70,8 +70,8 @@ void main(){ vec2 q = gl_FragCoord.xy/uRes; vec3 a = texture(uTex, q).rgb, b = b
   // pilot(s) возвращает { cam, rot, fov?, morph?, step(t), facts?() }
   function space(id, name, o) {
     SCENES.push({
-      id, name, group: 'space', duration: o.duration || 55,
-      programs: { march: [MARCH(o.de, o)], resolve: [RESOLVE], show: [SHOW] },
+      id, name, group: o.group || 'space', duration: o.duration || 55,
+      programs: { march: [o.march || MARCH(o.de, o)], resolve: [RESOLVE], show: [SHOW] },
       create(ctx, s) {
         const h = Math.min(800, Math.round(ctx.h * 0.75)), w = Math.round(h * ctx.w / ctx.h);
         const raw = ctx.target(w, h), hist = KIT.swap(() => ctx.target(w, h));
@@ -83,7 +83,7 @@ void main(){ vec2 q = gl_FragCoord.xy/uRes; vec3 a = texture(uTex, q).rgb, b = b
           draw(out) {
             const view = { uCam: p.cam, uRot: { mat3: p.rot }, uFov: p.fov || 1.25, uMorph: p.morph || 0 };
             const j = (frame % 16) + 1;
-            ctx.run('march', raw, { ...view, uJitter: [halton(j, 2) - 0.5, halton(j, 3) - 0.5] });
+            ctx.run('march', raw, { ...view, uSeed: s.seed, uJitter: [halton(j, 2) - 0.5, halton(j, 3) - 0.5] });
             ctx.run('resolve', hist.b, { ...view, uCam0: cam0, uRot0: { mat3: rot0 }, uFirst: frame++ ? 0 : 1 }, { uTex: raw, uHist: hist.a });
             hist.flip(); cam0 = p.cam; rot0 = p.rot;
             ctx.run('show', out.color, {}, { uTex: hist.a });
@@ -106,13 +106,13 @@ void main(){ vec2 q = gl_FragCoord.xy/uRes; vec3 a = texture(uTex, q).rgb, b = b
     }
     return Math.hypot(x, y, z) / Math.abs(dr);
   }
-  function boxPilot(s) {
-    const scale = [2, 2.1, 2.2, 2.35][Math.floor(s.rand() * 4)], size = 2 * (scale + 1) / (scale - 1);
-    const de = (p) => boxDistance(p, scale), R = () => s.rand() * 2 - 1;
+  // Автопилот: сам ищет дорогу внутри любой фигуры, заданной расстоянием de(p)
+  function explorer(s, de, size, o = {}) {
+    const R = () => s.rand() * 2 - 1;
     const cast = (p, d, far) => { let t = 0; for (let i = 0; i < 110 && t < far; i++) { const q = de(V.add(p, d, t)); if (q < 0.004) break; t += q; } return Math.min(t, far); };
     // Старт — просторное место внутри, но не снаружи: оттуда почти все лучи упираются в стены
     const out = size * 2.5; // дальше стен быть не может
-    let cam = [0, 0, size * 1.2], best = 0.03;
+    let cam = [0, 0, size * 1.2], best = o.room || 0.03;
     for (let i = 0; i < 1500; i++) {
       const p = [R() * size * 0.8, R() * size * 0.8, R() * size * 0.8], d = de(p);
       if (d <= best) continue;
@@ -133,21 +133,25 @@ void main(){ vec2 q = gl_FragCoord.xy/uRes; vec3 a = texture(uTex, q).rgb, b = b
     let dir = seek(V.norm([R(), R(), R()]), 4, 60), goal = dir, up = [0.1, 1, 0.05], speed = 0, n = 0;
     let f = frameOf(dir, up); up = f.up;
     const p = {
-      cam, rot: f.mat, fov: 1.35, morph: scale,
+      cam, rot: f.mat, fov: o.fov || 1.35, morph: o.morph || 0,
       step() {
         if (n++ % 12 === 0) goal = seek(goal, 0.55, 14);
         const room = de(cam);
         dir = V.norm(V.add(dir, goal, 0.012));
-        speed += (Math.min(0.0024, room * 0.05) - speed) * 0.06;
+        speed += (Math.min(o.speed || 0.0024, room * 0.05) - speed) * 0.06;
         let next = V.add(cam, dir, speed);
         if (de(next) < 0.012) { goal = seek(V.norm([R(), R(), R()]), 3, 30); next = cam; speed = 0; } // тупик — разворот
         cam = next;
         f = frameOf(dir, V.norm(V.add(up, f.right, 0.0012))); up = f.up;
         p.cam = cam; p.rot = f.mat;
       },
-      facts: () => [`масштаб складывания ${scale}`, `до ближайшей стены ${de(cam).toFixed(3)}`],
+      facts: () => [...(o.facts || []), `до ближайшей стены ${de(cam).toFixed(3)}`],
     };
     return p;
+  }
+  function boxPilot(s) {
+    const scale = [2, 2.1, 2.2, 2.35][Math.floor(s.rand() * 4)];
+    return explorer(s, (p) => boxDistance(p, scale), 2 * (scale + 1) / (scale - 1), { morph: scale, facts: [`масштаб складывания ${scale}`] });
   }
   space('mandelbox', 'Мандельбокс', {
     far: '2.6', tint: '.75', ember: '2.2', steps: 140, lod: '1.2', light: '1.6', pilot: boxPilot, duration: 60,
@@ -229,4 +233,6 @@ void main(){ vec2 q = gl_FragCoord.xy/uRes; vec3 a = texture(uTex, q).rgb, b = b
       return p;
     },
   });
+
+  Object.assign(KIT, { space, explorer, frameOf, V });
 })();

@@ -56,12 +56,13 @@ window.createEngine = function (canvas) {
     return { tex, fb, w, h };
   }
   // Готовые числа из JS: Float32Array длиной w*h*4
-  function data(w, h, array) {
-    const t = target(w, h, { full: true });
+  function write(t, array) {
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, t.tex);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.FLOAT, array);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, t.w, t.h, gl.RGBA, gl.FLOAT, array);
     return t;
   }
+  const data = (w, h, array) => write(target(w, h, { full: true }), array);
   const free = (t) => { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); };
   function clear(t, c = [0, 0, 0, 0]) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.clearBufferfv(gl.COLOR, 0, c); }
   function mips(t) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.generateMipmap(gl.TEXTURE_2D); }
@@ -130,5 +131,5 @@ window.createEngine = function (canvas) {
     },
   };
 
-  return { gl, timer, program, ready, finish, target, data, free, clear, mips, pass, bind, draw, run };
+  return { gl, timer, program, ready, finish, target, data, write, free, clear, mips, pass, bind, draw, run };
 };
