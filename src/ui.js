@@ -15,6 +15,7 @@ window.createUI = function (app) {
   // ---------- Сообщения ----------
   let toastTimer = 0;
   function say(text) {
+    if (body.classList.contains('clean')) return; // на экране только сцена
     toast.textContent = text; toast.classList.add('on');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('on'), 3200);
   }
@@ -274,9 +275,14 @@ window.createUI = function (app) {
     app.configure({ lock: !app.cfg.lock }); $('b-lock').setAttribute('aria-pressed', app.cfg.lock);
     say(app.cfg.lock ? 'Сцена не сменится сама' : 'Сцены снова сменяются');
   }
+  function setClean(on) { // спрятать всё, кроме сцены
+    if (on) { closeSheets(); if (menuOn) setMenu(false); say('Вернуть кнопки: щелчок или клавиша H'); }
+    body.classList.toggle('clean', on);
+    if (!on) { toast.classList.remove('on'); awake(); showCaption(); }
+  }
   const actions = {
     'b-info': () => setInfo(!infoOn), 'b-save': saveFavorite, 'b-list': () => toggleSheet('favorites'), 'b-tune': () => toggleSheet('tune'), 'b-music': () => toggleSheet('music'),
-    'b-pause': pause, 'b-lock': lock, 'b-next': next, 'b-full': fullscreen,
+    'b-pause': pause, 'b-lock': lock, 'b-next': next, 'b-clean': () => setClean(true), 'b-full': fullscreen,
   };
   for (const id in actions) $(id).onclick = (e) => { actions[id](); if (e.detail) e.currentTarget.blur(); }; // чтобы пробел не нажимал кнопку повторно
 
@@ -289,19 +295,20 @@ window.createUI = function (app) {
   if (!quiet) {
     addEventListener('mousemove', () => { awake(); if (!infoOn) showCaption(); });
     addEventListener('focusin', awake);
-    app.canvas.addEventListener('click', () => { closeSheets(); if (menuOn) setMenu(false); });
+    app.canvas.addEventListener('click', () => { if (body.classList.contains('clean')) { setClean(false); return; } closeSheets(); if (menuOn) setMenu(false); });
     app.canvas.addEventListener('dblclick', fullscreen);
     const keys = {
-      Space: next, ArrowRight: next, KeyI: actions['b-info'], KeyS: saveFavorite, KeyL: actions['b-list'], KeyM: actions['b-music'], KeyG: actions['b-tune'], KeyP: pause, KeyK: lock, KeyF: fullscreen,
+      Space: next, ArrowRight: next, KeyI: actions['b-info'], KeyS: saveFavorite, KeyL: actions['b-list'], KeyM: actions['b-music'], KeyG: actions['b-tune'], KeyP: pause, KeyK: lock, KeyF: fullscreen, KeyH: () => setClean(!body.classList.contains('clean')),
       KeyC: () => app.nextPalette(), ArrowUp: () => app.faster(1.25), ArrowDown: () => app.faster(0.8), Escape: () => { closeSheets(); if (menuOn) setMenu(false); }, Slash: () => setMenu(!menuOn),
     };
+    const opens = ['KeyI', 'KeyL', 'KeyM', 'KeyG', 'Slash', 'Escape']; // этим клавишам нужен интерфейс
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey || !keys[e.code]) return;
       if ((e.target === find || e.target === seed || e.target.closest('select')) && e.code !== 'Escape') return; // здесь клавиши печатают
       if (e.target.type === 'range' && e.code.startsWith('Arrow')) return; // стрелки двигают ползунок
       if (e.code === 'Space' && e.target.closest('button, input')) return; // пробел на кнопке нажимает её
       if (e.repeat && !e.code.startsWith('Arrow')) return;
-      e.preventDefault(); keys[e.code]();
+      e.preventDefault(); if (opens.includes(e.code) && body.classList.contains('clean')) setClean(false); keys[e.code]();
     });
   }
 
