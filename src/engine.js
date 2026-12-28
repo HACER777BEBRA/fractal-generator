@@ -34,12 +34,16 @@ window.createEngine = function (canvas) {
       const name = gl.getActiveUniform(p.prog, i).name.replace('[0]', '');
       p.u[name] = gl.getUniformLocation(p.prog, name);
     }
+    p.blocks = Array.from({ length: gl.getProgramParameter(p.prog, gl.ACTIVE_UNIFORM_BLOCKS) }, (_, i) => {
+      gl.uniformBlockBinding(p.prog, i, i);
+      return gl.getActiveUniformBlockName(p.prog, i);
+    });
     return p;
   }
 
   // ---------- Текстуры ----------
-  // o: full — 32 бита вместо 16, linear — сглаживание для full, mips, repeat
-  function target(w, h, o = {}) {
+  // o: full — 32 бита вместо 16, linear — сглаживание для full, mips, repeat, layers — сколько текстур заполняет один проход
+  function image(w, h, o) {
     const tex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -50,10 +54,15 @@ window.createEngine = function (canvas) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+    return tex;
+  }
+  function target(w, h, o = {}) {
+    const texs = Array.from({ length: o.layers || 1 }, () => image(w, h, o));
     const fb = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    return { tex, fb, w, h, o };
+    texs.forEach((tex, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, tex, 0));
+    if (texs.length > 1) gl.drawBuffers(texs.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
+    return { tex: texs[0], texs, fb, w, h, o };
   }
   // Новый размер у той же текстуры: ссылки на неё в сцене остаются верными. o.keep — перенести картинку
   function resize(t, w, h) {
@@ -66,16 +75,24 @@ window.createEngine = function (canvas) {
     }
     free(was);
   }
-  // Готовые числа из JS: Float32Array длиной w*h*4
+  // Блок чисел для шейдера (std140): вмещает намного больше обычных uniform, но не больше 4096 чисел на любом устройстве
+  function block(n) {
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.UNIFORM_BUFFER, buf);
+    gl.bufferData(gl.UNIFORM_BUFFER, n * 4, gl.DYNAMIC_DRAW);
+    return { buf };
+  }
+  // Готовые числа из JS: Float32Array длиной w*h*4, для блока — во всю его длину
   function write(t, array) {
+    if (t.buf) { gl.bindBuffer(gl.UNIFORM_BUFFER, t.buf); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, array); return t; }
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, t.tex);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, t.w, t.h, gl.RGBA, gl.FLOAT, array);
     return t;
   }
   const data = (w, h, array) => write(target(w, h, { full: true }), array);
-  const free = (t) => { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); };
-  function clear(t, c = [0, 0, 0, 0]) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.clearBufferfv(gl.COLOR, 0, c); }
+  const free = (t) => { if (t.buf) { gl.deleteBuffer(t.buf); return; } t.texs.forEach((tex) => gl.deleteTexture(tex)); gl.deleteFramebuffer(t.fb); };
+  function clear(t, c = [0, 0, 0, 0]) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); t.texs.forEach((_, i) => gl.clearBufferfv(gl.COLOR, i, c)); }
   function mips(t) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.generateMipmap(gl.TEXTURE_2D); }
 
   // ---------- Проходы ----------
@@ -104,13 +121,14 @@ window.createEngine = function (canvas) {
     else if (v.float) gl.uniform1fv(loc, v.float);
     else gl[`uniform${v.length}fv`](loc, v);
   }
-  // Полный проход. o.blend: add | over | fade; o.points / o.tris — число вершин
+  // Полный проход. o.blend: add | over | fade; o.points / o.tris — число вершин; o.blocks — блоки чисел по именам
   function run(p, dst, uniforms = {}, textures = {}, o = {}) {
     finish(p);
     pass(p, dst ? dst.fb : null, dst ? dst.w : canvas.width, dst ? dst.h : canvas.height);
     for (const k in uniforms) setUniform(p, k, uniforms[k]);
     let unit = 0;
     for (const k in textures) if (p.u[k]) bind(p, k, unit++, textures[k].tex);
+    if (o.blocks) p.blocks.forEach((name, i) => gl.bindBufferBase(gl.UNIFORM_BUFFER, i, o.blocks[name].buf));
     if (o.blend) {
       gl.enable(gl.BLEND);
       if (o.blend === 'add') gl.blendFunc(gl.ONE, gl.ONE);
@@ -146,5 +164,5 @@ window.createEngine = function (canvas) {
   // timer — отрисовка, по ней подстраивается чёткость; stepTimer — расчёт сцены, только для показателей
   const timer = clock && stopwatch(), stepTimer = clock && stopwatch();
 
-  return { gl, timer, stepTimer, program, ready, finish, target, resize, data, write, free, clear, mips, pass, bind, draw, run };
+  return { gl, timer, stepTimer, program, ready, finish, target, resize, data, block, write, free, clear, mips, pass, bind, draw, run };
 };

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сновидец: проба</title>
+<style>
+  body { margin: 0; background: #111; color: #eee; font: 15px/1.4 system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+  form { position: fixed; left: 16px; bottom: 16px; padding: 14px 16px; border-radius: 12px; background: rgba(0, 0, 0, .65); display: grid; grid-template-columns: auto 150px; gap: 4px 12px; align-items: center; max-height: calc(100vh - 60px); overflow: auto; }
+  button { grid-column: 1 / -1; margin-top: 6px; padding: 7px; border: 0; border-radius: 7px; background: #444; color: inherit; font: inherit; }
+  #note { grid-column: 1 / -1; color: #fbb; }
+</style>
+<canvas id="c"></canvas>
+<form id="f"></form>
+<script src="nca.js"></script>
+<script src="work/dreamer.js"></script>
+<script>
+'use strict';
+(() => {
+  const NAMES = { vangogh: 'Ван Гог', whistler: 'Уистлер', monet: 'Моне', turner: 'Тёрнер', hokusai: 'Хокусай', klimt: 'Климт', seurat: 'Сёра', redon: 'Редон' };
+  const form = document.getElementById('f'), canvas = document.getElementById('c'), M = window.DREAMER;
+  const note = (t) => form.insertAdjacentHTML('beforeend', `<div id="note">${t}</div>`);
+  if (!M) { note('Нет work/dreamer.js: сначала запустите export.py'); return; }
+  // Веса записаны половинной точностью (16 бит)
+  const half = (s) => {
+    const raw = atob(s), out = new Float32Array(raw.length / 2);
+    for (let i = 0; i < out.length; i++) {
+      const v = raw.charCodeAt(i * 2) | raw.charCodeAt(i * 2 + 1) << 8, e = v >> 10 & 31, m = v & 1023;
+      out[i] = (v & 32768 ? -1 : 1) * (e ? (1 + m / 1024) * 2 ** (e - 15) : m / 1024 * 2 ** -14);
+    }
+    return out;
+  };
+  const { styles, channels: C, hidden: H, rules: R } = M.shape, W = Object.fromEntries(['w1', 'b1', 'w2', 'mix', 'film'].map((k) => [k, half(M[k])]));
+  // То же, что Dreamer.rule в train.py: доли художников -> одно готовое правило
+  function rule(blend) {
+    const dot = (a, n) => Float32Array.from({ length: n }, (_, j) => blend.reduce((s, b, i) => s + b * a[i * n + j], 0));
+    const mix = dot(W.mix, R).map(Math.exp), film = dot(W.film, H * 2), sum = mix.reduce((a, b) => a + b, 0);
+    const join = (a, n) => { const o = new Float32Array(n); for (let r = 0; r < R; r++) for (let i = 0; i < n; i++) o[i] += a[r * n + i] * mix[r] / sum; return o; };
+    return [join(W.w1, H * C * 4).map((v, i) => v * (1 + film[i / (C * 4) | 0])), join(W.b1, H).map((v, h) => v * (1 + film[h]) + film[H + h]), join(W.w2, C * H)];
+  }
+  // То же, что Artist.forward в artist.py: «руки» смешиваются в одну
+  const A = M.artist && Object.fromEntries(['d1', 'e1', 'd2', 'e2', 'd3', 'e3', 'flow', 'amix', 'afilm'].map((k) => [k, half(M.artist[k])]));
+  function hand(blend) {
+    const K = M.artist.hands, n = M.artist.wide, I = M.artist.inputs;
+    const dot = (a, m) => Float32Array.from({ length: m }, (_, j) => blend.reduce((s, b, i) => s + b * a[i * m + j], 0));
+    const mix = dot(A.amix, K).map(Math.exp), film = dot(A.afilm, n * 2), sum = mix.reduce((a, b) => a + b, 0);
+    const join = (a, m) => { const o = new Float32Array(m); for (let r = 0; r < K; r++) for (let i = 0; i < m; i++) o[i] += a[r * m + i] * mix[r] / sum; return o; };
+    return [join(A.d1, n * I).map((v, i) => v * (1 + film[i / I | 0])), join(A.e1, n).map((v, h) => v * (1 + film[h]) + film[n + h]), join(A.d2, n * n), join(A.e2, n), join(A.d3, 3 * n), join(A.e3, 3), join(A.flow, 2 * C)];
+  }
+  const blend = M.artists.map((_, i) => +(i === 0)), now = blend.slice();
+  M.artists.forEach((name, i) => {
+    form.insertAdjacentHTML('beforeend', `<label for="s${i}">${NAMES[name] || name}</label><input type="range" id="s${i}" min="0" max="1" step="0.01" value="${blend[i]}">`);
+    document.getElementById('s' + i).oninput = (e) => { blend[i] = +e.target.value; };
+  });
+  form.insertAdjacentHTML('beforeend', '<label for="power">Вихри</label><input type="range" id="power" min="0" max="2" step="0.05" value="1">');
+  const power = document.getElementById('power');
+  form.insertAdjacentHTML('beforeend', '<button type="button" id="again">Начать с шума</button>');
+  try {
+    const gl = canvas.getContext('webgl2', { powerPreference: 'high-performance', antialias: false, alpha: false }), ratio = innerWidth / innerHeight;
+    const side = (r) => Math.round(192 * Math.sqrt(r)), nca = createNCA(gl, { channels: C, hidden: H, width: side(ratio), height: side(1 / ratio), wide: M.artist && M.artist.wide });
+    let old = 0, debt = 0, age = 0;
+    // Пять медленно плывущих волн поворачивают зрение клеток: рисунок закручивается и не замирает (swirl в train.py)
+    const waves = [[1, 0], [0, 1], [1, 1], [2, -1], [-1, 2]].map(([x, y]) => ({ x, y, at: Math.random() * 6.28, speed: Math.random() - 0.5 }));
+    const swirl = () => nca.swirl(new Float32Array(waves.flatMap((w) => [w.x, w.y, w.at + w.speed * age * 0.1, +power.value])));
+    const again = () => nca.reset(Math.random);
+    document.getElementById('again').onclick = again; again();
+    // Для проверки из консоли: художники и число шагов сразу
+    window.dream = (values, steps) => { values.forEach((v, i) => { blend[i] = now[i] = v; document.getElementById('s' + i).value = v; }); apply(); again(); swirl(); for (let i = 0; i < steps; i++) nca.step(); };
+    function apply() { const sum = now.reduce((a, b) => a + b, 0) || 1; const part = now.map((v) => v / sum); nca.load(...rule(part)); if (A) nca.loadArtist(...hand(part)); }
+    apply();
+    requestAnimationFrame(function frame(t) {
+const w = A ? side(ratio) * 5 : innerWidth, h = A ? side(1 / ratio) * 5 : innerHeight; // Художник обучен рисовать 5×5 точек на клетку
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; } // даже прежний размер пересоздаёт холст, это долго
+      if (blend.some((v, i) => Math.abs(v - now[i]) > 0.002)) { blend.forEach((v, i) => { now[i] += (v - now[i]) * 0.05; }); apply(); }
+      debt = Math.min(4, debt + (t - old) * 0.03); age += Math.min(100, t - old) / 1000; old = t; swirl();
+      for (; debt >= 1; debt--) nca.step();
+      nca.draw(canvas.width, canvas.height); requestAnimationFrame(frame);
+    });
+  } catch (e) { note(e.message); }
+})();
+</script>
+</html>

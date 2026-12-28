@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ход обучения Сновидца</title>
+<style>
+  body { margin: 0 auto; max-width: 820px; padding: 20px; background: #111; color: #eee; font: 16px/1.5 system-ui, sans-serif; }
+  section { margin: 0 0 28px; padding: 16px 18px; border-radius: 12px; background: #1b1b1b; } section.wait { opacity: .5; }
+  h2 { margin: 0; font-size: 18px; } p { margin: 4px 0 10px; color: #aaa; }
+  progress { width: 100%; height: 10px; accent-color: #6cf; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; font-size: 13px; color: #aaa; text-align: center; }
+  .grid div { aspect-ratio: 1; border-radius: 4px; } svg { width: 100%; height: 70px; }
+</style>
+<h1>Ход обучения Сновидца</h1>
+<p>Страница обновляется сама каждые 5 секунд. В каждом разделе сначала чистые сны, потом смеси пополам, а у дообучения — те же сны с вихрями.</p>
+<main id="runs"></main>
+<script>
+'use strict';
+(() => {
+  const RUNS = [['vivid', 'Проба с яркими картинами', 10], ['final', 'Долгое обучение Сновидца', 75], ['painter', 'Художник: рисует сны в 720p', 60], ['second', 'Второй заход: 40 картин, мазки вдоль формы', 110], ['swirls', 'Дообучение с вихрями', 35]].reverse();
+  const num = (x, d = 0) => x.toLocaleString('ru', { maximumFractionDigits: d });
+  const box = document.getElementById('runs');
+  for (const [id, title] of RUNS) box.insertAdjacentHTML('beforeend', `<section id="${id}" class="wait"><h2>${title}</h2><p>Ещё не началось</p><progress max="1" value="0"></progress><svg viewBox="0 0 100 30" preserveAspectRatio="none"></svg><div class="grid"></div></section>`);
+  async function update([id, , minutes]) {
+    const el = document.getElementById(id), get = (s) => el.querySelector(s);
+    const r = await fetch(`work/runs/${id}/log.txt`, { cache: 'no-store' }); if (!r.ok) return;
+    const text = await r.text(), rows = [...text.matchAll(/шаг (\d+), ([\d.]+) мин, ([\d.]+) с\/шаг, ошибка ([\d.]+)/g)].map((m) => m.slice(1).map(Number));
+    const quiet = (Date.now() - Date.parse(r.headers.get('last-modified'))) / 60000, end = text.match(/итог: .*среднее ([\d.]+)/), last = rows.at(-1);
+    el.classList.remove('wait');
+    const spent = end ? minutes : Math.min(minutes, (last ? last[1] : 0) + quiet);
+    get('progress').value = spent / minutes;
+    // Записи в журнале идут раз в 2–3 минуты, поэтому десять минут тишины — уже сбой
+    get('p').textContent = end ? `Готово. Итоговая ошибка ${num(+end[1], 2)}` : quiet > 10 ? `Давно нет новостей: ${num(quiet)} мин. Возможно, обучение остановилось` :
+      last ? `Осталось около ${num(Math.max(1, minutes - spent))} мин. Шаг ${num(last[0])}, ошибка ${num(last[3], 2)} (чем меньше, тем лучше)` : 'Готовлю картины';
+    const line = rows.filter((v) => v[0] >= 100), top = Math.max(...line.map((v) => v[3]));
+    if (line.length > 1) get('svg').innerHTML = `<polyline fill="none" stroke="#6cf" stroke-width="1.5" vector-effect="non-scaling-stroke" points="${line.map((v) => `${v[1] / minutes * 100},${29 - v[3] / top * 27}`).join(' ')}"/>`;
+    const pic = await fetch(`work/runs/${id}/sheet.jpg`, { method: 'HEAD', cache: 'no-store' }); if (!pic.ok) return;
+    const stamp = Date.parse(pic.headers.get('last-modified')); if (el.dataset.stamp === String(stamp)) return;
+    el.dataset.stamp = stamp;
+    const labels = await (await fetch(`work/runs/${id}/labels.json`)).json(), rows4 = labels.length / 4;
+    get('.grid').innerHTML = labels.map((name, i) => `<span><div style="background-image:url(work/runs/${id}/sheet.jpg?${stamp});background-position:${i % 4 / 3 * 100}% ${(i >> 2) / (rows4 - 1) * 100}%;background-size:400% ${rows4 * 100}%"></div>${name}</span>`).join('');
+  }
+  const tick = () => Promise.allSettled(RUNS.map(update)).then(() => setTimeout(tick, 5000));
+  tick();
+})();
+</script>
+</html>

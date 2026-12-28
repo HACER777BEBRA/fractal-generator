@@ -139,4 +139,116 @@
       if (p.y > shore && p.y < land) c = vec3(.0008,.0012,.002);
       outColor = vec4(c, 1.);
     }`);
+
+  // Срез агата: слои — линии уровня искажённого расстояния до двух пустот, в самих пустотах — кристаллы
+  KIT.plate({
+    id: 'agate', name: 'Агат', group: 'noise', duration: 45, relief: 0.12,
+    params: (s) => ({ uBands: 16 + s.rand() * 16, uFold: 0.5 + s.rand() * 0.5, uCore: 0.12 + s.rand() * 0.1, uApart: [0.25 + s.rand() * 0.35, s.rand() * 6.28] }),
+    body: `uniform float uBands, uFold, uCore; uniform vec2 uApart;
+    float depth(vec2 p, float t){ // 0 — середина пустоты, растёт к корке
+      vec2 w = p + uFold*.5*vec2(fbm(p*1.1 + uSeed, t, 3), fbm(p*1.1 + uSeed + 7.3, t, 3));
+      vec2 c = uApart.x*vec2(cos(uApart.y + uTime*.01), .6*sin(uApart.y + uTime*.01));
+      float a = length((w - c)*vec2(.85, 1.1)), b = length((w + c)*vec2(1.1, .9)) + .06, k = .16, h = max(k - abs(a - b), 0.)/k;
+      return min(a, b) - h*h*k*.25 + uFold*.3*fbm(p*2.3 + uSeed + 3., t*1.3, 4);
+    }
+    vec3 layer(float i){ return hash3(vec3(i, 5., 9.)); }
+    vec3 facets(vec2 p){ // высота наклонной грани, случайное число кристалла, расстояние до стыка
+      vec2 n = floor(p); float a = 9., b = 9.; vec3 id = vec3(0); vec2 at = vec2(0);
+      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+        vec2 g = n + vec2(i,j); vec3 h = hash3(vec3(g, 21.)); vec2 r = p - g - .15 - .7*h.xy; float d = dot(r, r);
+        if (d < a) { b = a; a = d; id = h; at = r; } else b = min(b, d);
+      }
+      float turn = id.z*6.2831853; vec2 q = rot(turn)*at;
+      return vec3(.5 - max(abs(q.x)*1.1, abs(q.y)*.6 + .25*q.x), id.x, sqrt(b) - sqrt(a));
+    }
+    void main(){
+      vec2 p = UV*1.15; float t = uTime*.018, d = depth(p, t), x = (d - uCore)*uBands;
+      float wide = max(fwidth(x), 1e-3);
+      // толстые слои, внутри каждого — тонкие; слишком мелкое гасим, чтобы не рябило
+      float i = floor(x), f = x - i, s = smoothstep(1. - min(wide*1.5, 1.), 1., f);
+      vec3 A = mix(layer(i), layer(i + 1.), s);
+      float y = x*5., j = floor(y), thin = mix(hash3(vec3(j, 2., 4.)).x, hash3(vec3(j + 1., 2., 4.)).x, smoothstep(1. - min(wide*7., 1.), 1., y - j)) - .5;
+      thin *= smoothstep(.6, .15, wide*5.);
+      float grain = fbm(p*14. + uSeed, t, 3), milk = A.y*A.y;
+      float tone = .2 + .62*milk + .3*thin*(.4 + A.z) + .12*grain;
+      vec4 stone = vec4(.012*A.z, uPhase + .42*A.x*A.x + .1*d + .05*thin, max(tone, .03), .05*milk);
+      // полировка: мягкий блик медленно едет по срезу
+      float sheen = dot(p, vec2(.8, .6)) - 1.1*sin(uTime*.12); stone.w += .1*exp(-sheen*sheen*14.);
+      vec3 c = facets(p*17. + uSeed*3.); float deep = clamp(1. - d/max(uCore, .01), 0., 1.5);
+      float spark = pow(.5 + .5*sin(uTime*(.4 + c.y) + c.y*50.), 24.);
+      vec4 gem = vec4(.16*c.x - .1*deep, uPhase + .62 + .16*c.y + .1*deep, (.35 + .75*c.y)*exp(-.7*deep)*smoothstep(0., .1, c.z),
+                      .1*c.y + (.55 + .6*uTreble)*spark*smoothstep(.1, .4, c.z));
+      float edge = smoothstep(-.5*wide - .02, .5*wide + .02, x);
+      outColor = mix(gem, stone, edge); outColor.w += .22*exp(-x*x*9.);
+    }`,
+    facts: (p) => [`Слоёв на высоту экрана: около ${Math.round(p.uBands)}`],
+  });
+
+  // Фазорный шум: складываем волны как стрелки и берём только угол суммы — полосы не бледнеют там, где волны спорят
+  KIT.plate({
+    id: 'phasor', name: 'Фазорный шум', group: 'noise', duration: 45, relief: 0.02,
+    params: (s) => ({ uCells: 1.5 + s.rand(), uWaves: 5.5 + s.rand() * 3, uTurn: 0.5 + s.rand() * 0.7, uSharp: 0.25 + s.rand() * 0.6 }),
+    body: `uniform float uCells, uWaves, uTurn, uSharp;
+    void main(){
+      vec2 p = UV*uCells + uSeed, n = floor(p), sum = vec2(0), way = vec2(0); float all = 0.;
+      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) for (int k = 0; k < 4; k++) {
+        vec2 g = n + vec2(i,j); vec3 h = hash3(vec3(g, float(k) + 40.)); vec2 at = g + h.xy, r = p - at;
+        float w = 1. - dot(r, r); if (w <= 0.) continue; w *= w*w;
+        // направление плавно меняется от места к месту, поэтому соседние волны почти согласны
+        float a = uTurn*(sin(at.x*.9 + uTime*.05) + sin(at.y*1.1 - uTime*.04 + 2.) + sin((at.x - at.y)*.6 + 4.)) + uTime*.02;
+        vec2 dir = vec2(cos(a), sin(a)); float ph = 6.2831853*(uWaves*dot(dir, r) + h.z) - uTime*.8;
+        sum += w*vec2(cos(ph), sin(ph)); way += w*dir; all += w;
+      }
+      float force = length(sum)/max(all, 1e-4), clean = smoothstep(0., .12, force);
+      float wave = sum.y/max(length(sum), 1e-4);           // синус угла суммы: всегда от −1 до 1
+      float soft = mix(1.2, .12, uSharp) + 9.*uCells*uWaves/uRes.y; // край полосы не тоньше точки экрана
+      float line = mix(.5, smoothstep(-soft, soft, wave), clean);
+      float lean = atan(way.y, way.x)/6.2831853, hue = uPhase + .5 + .5*cos(6.2831853*lean)*.6 + .12*noise(vec3(p*.35, uTime*.03));
+      outColor = vec4(line*.5, hue + .22*line, .06 + .85*line, (.16 + .3*uBass)*line*(.5 + .5*force) + .12*(1. - clean)*line);
+    }`,
+    facts: (p) => [`Полос на высоту экрана: около ${Math.round(p.uCells * p.uWaves)}`],
+  });
+
+  // Муар: сами решётки мелкие, крупный узор рождается только из их расхождения
+  KIT.plate({
+    id: 'moire', name: 'Муар', group: 'noise', duration: 45,
+    params: (s) => ({ uKind: s.knob('uKind', Math.floor(s.rand() * 3), ['соты', 'квадраты', 'кольца']), uDots: 34 + s.rand() * 22, uAngle: 0.025 + s.rand() * 0.035, uBend: s.rand() * 0.5, uLayers: s.rand() < 0.4 ? 2 : 3 }),
+    body: `uniform float uKind, uDots, uAngle, uBend, uLayers;
+    float net(vec2 p, float px){ // пятна решётки с шагом 1, px — размер точки экрана в шагах
+      float d;
+      if (uKind < .5) { const vec2 s = vec2(1., 1.7320508); vec2 a = mod(p, s) - .5*s, b = mod(p + .5*s, s) - .5*s; d = sqrt(min(dot(a, a), dot(b, b))); }
+      else if (uKind < 1.5) d = length(fract(p) - .5);
+      else d = abs(fract(length(p)) - .5)*1.25;
+      return smoothstep(.34 + px, .34 - px, d);
+    }
+    float match(vec2 a, vec2 b){ // 1 — пятна соседних решёток совпали, 0 — попали в промежутки
+      vec2 d = (a - b)*6.2831853;
+      if (uKind < .5) return (cos(d.x + d.y*.57735) + cos(d.x - d.y*.57735) + cos(d.y*1.1547005) + 1.5)/4.5;
+      if (uKind < 1.5) return .5 + .25*(cos(d.x) + cos(d.y));
+      return .5 + .5*cos(6.2831853*(length(a) - length(b)));
+    }
+    void main(){
+      vec2 p = UV; float t = uTime, px = max(uDots/uRes.y, .03);
+      p += uBend*.05*vec2(noise(vec3(p*1.6 + uSeed, t*.05)), noise(vec3(p*1.6 + uSeed + 9., t*.05)));
+      float m[3], both = 1., near = 0.; vec2 was = vec2(0);
+      int many = int(uLayers + .5);
+      for (int i = 0; i < many; i++) {
+        float k = float(i), side = k - .5*(uLayers - 1.);
+        // угол дышит, но не доходит до нуля: при полном совпадении узор пропал бы
+        float a = side*uAngle*(1. + .45*sin(t*.11)) + t*.006;
+        vec2 c = .06*vec2(sin(t*.07 + k*2.1 + uSeed.x), cos(t*.09 + k*1.7 + uSeed.y));
+        vec2 q = rot(a)*(p - c)*uDots*(1. + side*.02*sin(t*.06 + 1.));
+        if (uKind > 1.5) q += side*uDots*uAngle*2.2*vec2(cos(t*.08), sin(t*.08));
+        m[i] = net(q, px); both *= m[i];
+        if (i > 0) near += match(q, was);
+        was = q;
+      }
+      near /= float(many - 1); // цвет и свет идут за крупным узором, форму дают сами пятна
+      vec3 col = vec3(0);
+      for (int i = 0; i < many; i++) col += m[i]*bright(uPhase + .5*near + float(i)*.1)*(.05 + .4*near*near)*2./uLayers;
+      col += both*bright(uPhase + .5*near + .3)*near*near*(.25 + .8*uBass);
+      outColor = vec4(col*(1. - .35*dot(UV, UV)), 1.);
+    }`,
+    facts: (p) => [`Решёток: ${Math.round(p.uLayers)}`, `Угол между соседними: около ${(p.uAngle * 180 / Math.PI).toFixed(1).replace('.', ',')}°`],
+  });
 })();

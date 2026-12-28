@@ -233,6 +233,7 @@ try { (function () {
         return t;
       },
       data: (tw, th, a) => own(E.data(tw, th, a)),
+      block: (n) => own(E.block(n)),
       // Сколько строк частиц взять с учётом «Количества точек» из меню
       many(rows) { s.counted = true; return Math.max(1, Math.round(rows * cfg.points)); },
       // Один проход: программа, куда рисуем, числа, текстуры

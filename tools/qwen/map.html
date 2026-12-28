@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Карта слоёв Qwen4</title>
+<style>
+:root{color-scheme:light;--bg:#f7f7f7;--card:#ffffff;--ink:#191919;--ink2:#666666;--line:#e7e7e7;--accent:#2370cd}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f0f0f;--card:#191919;--ink:#efefef;--ink2:#9c9c9c;--line:#303030;--accent:#338ced}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,"Segoe UI",sans-serif;padding:20px 16px;max-width:1500px;margin:auto}
+h1{font-size:22px;margin:0}h2{font-size:16px;margin:0}
+p{margin:4px 0 12px;color:var(--ink2);max-width:80ch}
+form{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
+#q{flex:1 1 320px}
+input,button,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+input[type=number]{width:76px}input[type=checkbox]{accent-color:var(--accent)}
+button{cursor:pointer}button:disabled{opacity:.5;cursor:default}#go{background:#1757ac;color:#fff;border-color:#1757ac}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+label{color:var(--ink2);display:flex;gap:6px;align-items:center}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin-top:16px;min-width:0}
+.scroll{overflow-x:auto}canvas{display:block}
+#answer{min-height:52px;font-size:17px;white-space:pre-wrap}
+#answer button{border:0;background:none;padding:1px 0;border-radius:3px;white-space:pre-wrap;text-align:left}
+#answer button:hover{background:var(--line)}#answer button[aria-pressed=true]{background:#1757ac;color:#fff}
+.two{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px}
+@media(max-width:1000px){.two{grid-template-columns:minmax(0,1fr)}}
+.head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+.key{display:flex;align-items:center;gap:8px;color:var(--ink2);font-size:13px}#ramp{width:120px;height:10px;border-radius:2px}
+.dreamwrap{position:relative;background:#000;border-radius:6px;overflow:hidden;aspect-ratio:16/9;max-height:70vh;margin:auto}#dream{width:100%;height:100%;object-fit:contain}.dreamwrap:fullscreen{max-height:none;border-radius:0}
+#cap{color:var(--ink2);font-variant-numeric:tabular-nums;min-height:24px;margin:8px 0 0}.row{display:flex;gap:8px;flex-wrap:wrap}
+#status{color:var(--ink2);margin:0}
+#tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:13px;box-shadow:0 4px 14px #0003;display:none;max-width:300px;z-index:2;white-space:pre-line}
+table{border-collapse:collapse;font-size:13px;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:4px 10px 4px 0;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--ink2);font-weight:500}
+summary{cursor:pointer}
+</style>
+</head>
+<body>
+<h1>Как Qwen4 приходит к ответу</h1>
+<a href="/?only=dream-qwen" style="color:inherit">Открыть сон в генераторе</a>
+<p id="status" role="status">Модель загружается…</p>
+<form id="f">
+  <input id="q" aria-label="Вопрос" value="Какая планета самая большая в Солнечной системе? Ответь кратко." maxlength="3000">
+  <label>Токенов <input id="n" type="number" min="1" max="400" value="40"></label>
+  <label>Температура <input id="t" type="number" min="0" max="2" step="0.1" value="0.7"></label>
+  <label><input id="think" type="checkbox"> С рассуждением</label>
+  <button id="go" disabled>Спросить</button>
+  <button id="stop" type="button" disabled>Стоп</button>
+</form>
+<section><h2>Ответ</h2><p>Нажмите на слово, чтобы посмотреть, как оно появилось.</p><div id="answer"></div></section>
+<section>
+  <div class="head"><h2>Сон модели</h2><div class="row">
+    <select id="dmode" aria-label="По чему рисовать"><option value="all">Весь ответ</option><option value="one">Выбранное слово</option></select>
+    <button id="replay" type="button" disabled>Повторить</button><button id="full" type="button">Во весь экран</button><button id="dpng" type="button" disabled>Сохранить PNG</button></div></div>
+  <p id="dnote"></p>
+  <div class="dreamwrap" id="dwrap"><canvas id="dream" width="1120" height="630" role="img" aria-label="Картинка, собранная из состояний слоёв модели"></canvas></div>
+  <p id="cap"></p>
+</section>
+<section>
+  <div class="head"><h2>Созревание ответа</h2>
+    <div class="key">Вероятность итогового слова: 0% <canvas id="ramp" width="120" height="10"></canvas> 100%
+    <button id="png" type="button" disabled>Сохранить PNG</button></div></div>
+  <p>Столбец — слово ответа, строка — слой. В клетке слово, которое модель выдала бы, остановись она на этом слое. Чем насыщеннее цвет, тем увереннее слой в итоговом слове.</p>
+  <div class="scroll"><canvas id="lens" role="img" aria-label="Карта: слои по вертикали, слова ответа по горизонтали. Те же данные есть в таблице ниже."></canvas></div>
+</section>
+<div class="two">
+<section>
+  <div class="head"><h2>Какие эксперты включались</h2>
+    <select id="mode" aria-label="Что показать"><option value="one">Для выбранного слова</option><option value="all">За весь ответ</option></select></div>
+  <p>В каждом слое 256 экспертов, на каждое слово работают 8. По горизонтали номер эксперта.</p>
+  <div id="exwrap"><canvas id="ex" role="img" aria-label="Карта выбранных экспертов по слоям"></canvas></div>
+</section>
+<section>
+  <h2>Сколько добавил каждый слой</h2>
+  <p>Размер добавки относительно потока данных. Слева контекст (внимание), справа знания (эксперты).</p>
+  <div id="cowrap"><canvas id="co" role="img" aria-label="Вклад внимания и экспертов по слоям"></canvas></div>
+</section>
+</div>
+<section><details><summary>Таблица для выбранного слова</summary><div class="scroll"><table><thead><tr><th>Слой<th>Тип<th>Пять лучших вариантов<th>Итоговое слово<th>Место<th>Внимание<th>Эксперты</tr></thead><tbody id="rows"></tbody></table></div></details></section>
+<div id="tip"></div>
+<script src="/map-dream.js"></script>
+<script>
+const $=id=>document.getElementById(id), dark=matchMedia('(prefers-color-scheme:dark)');
+let info=null, ev=[], sel=-1, follow=true, ctl=null, queued=false;
+const ROW=19, COL=92, LEFT=34, TOP=30;
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const LIGHT=['#f1f1f1','#cce3fd','#84b9f3','#338ced','#1757ac','#0e3d7e'], DARK=['#242424','#0e3d7e','#1757ac','#2370cd','#519ced','#b6d5f8'];
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+function ramp(v){const s=dark.matches?DARK:LIGHT,x=Math.max(0,Math.min(1,v))*(s.length-1),i=Math.min(s.length-2,x|0),a=rgb(s[i]),b=rgb(s[i+1]);return a.map((c,k)=>Math.round(c+(b[k]-c)*(x-i)))}
+const fill=c=>`rgb(${c})`;
+function inkOn(c){const l=c.map(v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*l[0]+.7152*l[1]+.0722*l[2]>.18?'#0b0b0b':'#fff'}
+const show=s=>s.replace(/\n/g,'↵').replace(/ /g,'·')||'∅';
+const pct=p=>p>=.995?'100%':p<.001?'<0,1%':(p*100).toFixed(p<.1?1:0).replace('.',',')+'%';
+const num=v=>v==null?'—':v.toFixed(2).replace('.',',');
+function setup(c,w,h){const d=devicePixelRatio||1;c.width=w*d;c.height=h*d;c.style.width=w+'px';c.style.height=h+'px';const g=c.getContext('2d');g.scale(d,d);g.fillStyle=css('--card');g.fillRect(0,0,w,h);g.font='12px "Segoe UI",system-ui,sans-serif';g.textBaseline='middle';return g}
+function clip(g,s,w){if(g.measureText(s).width<=w)return s;while(s&&g.measureText(s+'…').width>w)s=[...s].slice(0,-1).join('');return s+'…'}
+const y=il=>TOP+(info.layers-1-il)*ROW;
+function axis(g){g.fillStyle=css('--ink2');g.textAlign='right';for(let i=0;i<info.layers;i++)if(i==0||(i+1)%5==0)g.fillText(i+1,LEFT-6,y(i)+ROW/2);g.textAlign='left'}
+function column(g,k){const e=ev[k],x=LEFT+k*COL;g.fillStyle=css('--card');g.fillRect(x,0,COL,TOP);
+  g.fillStyle=css('--ink');g.font='600 12px "Segoe UI",system-ui,sans-serif';g.fillText(clip(g,show(e.text),COL-8),x+4,TOP/2);g.font='12px "Segoe UI",system-ui,sans-serif';
+  e.layers.forEach((l,i)=>{const c=ramp(l.p);g.fillStyle=fill(c);g.fillRect(x,y(i),COL-1,ROW-1);g.fillStyle=inkOn(c);g.fillText(clip(g,show(l.top[0][0]),COL-8),x+4,y(i)+ROW/2)});
+  if(k==sel){g.strokeStyle=css('--ink');g.lineWidth=2;g.strokeRect(x+1,1,COL-3,TOP+info.layers*ROW-2)}}
+function drawLens(){const g=setup($('lens'),LEFT+Math.max(ev.length,1)*COL,TOP+info.layers*ROW);axis(g);ev.forEach((_,k)=>column(g,k))}
+function exGeo(){const w=$('exwrap').clientWidth;return{w,cw:(w-LEFT)/info.experts}}
+function counts(){const list=$('mode').value=='all'?ev:ev[sel]?[ev[sel]]:[];const m=Array.from({length:info.layers},()=>new Map);list.forEach(e=>e.layers.forEach((l,i)=>l.ex.forEach(([x])=>m[i].set(x,(m[i].get(x)||0)+1))));return[m,list.length]}
+function drawEx(){const{w,cw}=exGeo(),g=setup($('ex'),w,TOP+info.layers*ROW);axis(g);const[m,n]=counts();
+  g.fillStyle=css('--ink2');g.textAlign='center';[1,64,128,192,256].forEach(v=>g.fillText(v,Math.min(w-12,LEFT+(v-.5)*cw),TOP/2));g.textAlign='left';
+  m.forEach((r,i)=>{g.fillStyle=css('--line');g.fillRect(LEFT,y(i)+ROW-1,w-LEFT,.5);r.forEach((c,x)=>{g.fillStyle=fill(ramp(.35+.65*c/n));g.fillRect(LEFT+x*cw,y(i)+1,Math.max(3,cw),ROW-3)})})}
+const share=v=>v==null?0:v/(1+v);
+function drawCo(){const w=$('cowrap').clientWidth,g=setup($('co'),w,TOP+info.layers*ROW),half=(w-LEFT-20)/2;axis(g);g.fillStyle=css('--ink2');g.fillText('Внимание',LEFT,TOP/2);g.fillText('Эксперты',LEFT+half+20,TOP/2);
+  const e=ev[sel];[0,1].forEach(k=>{const x=LEFT+k*(half+20);g.fillStyle=css('--line');g.fillRect(x,TOP,1,info.layers*ROW);if(e)e.layers.forEach((l,i)=>{g.fillStyle=css('--accent');g.beginPath();g.roundRect(x+1,y(i)+4,Math.max(1,share(k?l.ffn:l.mix)*(half-2)),ROW-8,[0,4,4,0]);g.fill()})})}
+function table(){const e=ev[sel];$('rows').replaceChildren(...(e?[...e.layers.keys()].reverse():[]).map(i=>{const l=e.layers[i],r=document.createElement('tr');[i+1,info.linear[i]?'линейное':'полное',l.top.map(([t,p])=>show(t)+' '+pct(p)).join('   '),pct(l.p),l.rank,num(l.mix),num(l.ffn)].forEach(v=>{const d=document.createElement('td');d.textContent=v;r.append(d)});return r}))}
+function answer(){const dec=new TextDecoder,box=$('answer');box.replaceChildren(...ev.map((e,k)=>{const b=document.createElement('button');b.type='button';b.textContent=e.eog?'⏹':dec.decode(new Uint8Array(e.bytes),{stream:true});b.title=e.eog?'Конец ответа':'Токен '+(k+1);b.setAttribute('aria-pressed',k==sel);b.onclick=()=>pick(k,true);return b}))}
+function redraw(){if(!info)return;const g=$('ramp').getContext('2d');for(let i=0;i<120;i++){g.fillStyle=fill(ramp(i/119));g.fillRect(i,0,1,10)}answer();drawLens();drawEx();drawCo();table();$('png').disabled=!ev.length}
+function later(){if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;redraw();if(follow&&ctl){const s=$('lens').parentElement;s.scrollLeft=s.scrollWidth}})}}
+function pick(k,byUser){sel=k;if(byUser){follow=false;$('dmode').value='one';Dream.start()}later()}
+function tip(e,s){const t=$('tip');if(!s){t.style.display='none';return}t.textContent=s;t.style.display='block';t.style.left=Math.max(4,Math.min(innerWidth-t.offsetWidth-8,e.clientX+14))+'px';t.style.top=Math.max(4,Math.min(innerHeight-t.offsetHeight-8,e.clientY+14))+'px'}
+function at(e){const b=e.target.getBoundingClientRect(),i=info?info.layers-1-Math.floor((e.clientY-b.top-TOP)/ROW):-1;return{x:e.clientX-b.left-LEFT,i:i>=0&&info&&i<info.layers?i:-1}}
+$('lens').onmousemove=e=>{const{x,i}=at(e),v=ev[Math.floor(x/COL)];if(x<0||!v||i<0)return tip();const l=v.layers[i];tip(e,`Слой ${i+1} → «${show(v.text)}»\nвероятность ${pct(l.p)}, место ${l.rank}\n\n`+l.top.map(([t,p])=>show(t)+'  '+pct(p)).join('\n'))};
+$('lens').onclick=e=>{const k=Math.floor(at(e).x/COL);if(ev[k])pick(k,true)};
+$('ex').onmousemove=e=>{const{x,i}=at(e);if(i<0||x<0||!ev.length)return tip();const[m,n]=counts(),r=[...m[i]].map(([a,c])=>[a,c,Math.abs((a+.5)*exGeo().cw-x)]).sort((a,b)=>a[2]-b[2])[0];tip(e,r&&r[2]<8?`Слой ${i+1}, эксперт ${r[0]+1}`+(n>1?`\nвключался в ${r[1]} из ${n} слов`:''):'')};
+$('co').onmousemove=e=>{const{i}=at(e),v=ev[sel];if(i<0||!v)return tip();const l=v.layers[i];tip(e,`Слой ${i+1}, внимание: ${info.linear[i]?'линейное':'полное'}\nдобавка внимания ${num(l.mix)}\nдобавка экспертов ${num(l.ffn)}\n(1,00 = размер самого потока)`)};
+['lens','ex','co'].forEach(i=>$(i).onmouseleave=()=>tip());
+$('mode').onchange=later;dark.onchange=later;onresize=later;
+$('stop').onclick=()=>ctl&&ctl.abort();
+$('png').onclick=()=>{const a=document.createElement('a');a.download='qwen4-layers.png';a.href=$('lens').toDataURL('image/png');a.click()};
+$('f').onsubmit=async e=>{e.preventDefault();if(ctl)return;ev=[];$('dmode').value='all';Dream.reset();sel=-1;follow=true;later();ctl=new AbortController;$('go').disabled=true;$('stop').disabled=false;$('status').textContent='Модель читает вопрос…';let end='Готово';
+  try{const r=await fetch('/generate',{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('q').value,max_tokens:+$('n').value,temp:+$('t').value,think:$('think').checked})});
+    if(!r.ok)throw Error((await r.json()).error);const rd=r.body.getReader(),dec=new TextDecoder;let buf='';
+    for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let k;while((k=buf.indexOf('\n'))>=0){const o=JSON.parse(buf.slice(0,k));buf=buf.slice(k+1);if(o.error)throw Error(o.error);if(o.done)continue;ev.push(o);Dream.add(o);if(follow)sel=ev.length-1;$('status').textContent=`Токенов: ${ev.length}. Шаг модели ${o.ms} мс, снимок слоёв ${o.lens_ms} мс`;later()}}
+    end=`Готово, токенов: ${ev.length}`}catch(x){end=x.name=='AbortError'?'Остановлено':'Ошибка: '+x.message}
+  ctl=null;$('go').disabled=false;$('stop').disabled=true;$('status').textContent=end;later()};
+(async function poll(){try{const i=await(await fetch('/info')).json();if(i.ready){info=i;$('status').textContent=`${i.name}: ${i.layers} слоёв, ${i.device}, готова`;$('go').disabled=false;return redraw()}if(i.error){$('status').textContent='Ошибка: '+i.error;return}}catch{$('status').textContent='Сервер не отвечает'}setTimeout(poll,1000)})();
+</script>
+</body>
+</html>

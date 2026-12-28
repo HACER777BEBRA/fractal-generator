@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сон из сообщения: тест скорости</title>
+<style>
+  body { margin: 0; padding: 20px; background: #111; color: #eee; font: 16px/1.5 system-ui, sans-serif; }
+  canvas { display: block; width: 100%; max-width: 480px; aspect-ratio: 1; border-radius: 10px; background: #000; }
+  table { border-collapse: collapse; margin: 16px 0; } td, th { padding: 6px 14px 6px 0; text-align: left; border-bottom: 1px solid #333; }
+  #note { min-height: 3em; } small { color: #999; }
+</style>
+<h2>Тест скорости</h2>
+<canvas id="c" width="480" height="480"></canvas>
+<p id="note">Считаю, это займёт около минуты. Не сворачивайте страницу.</p>
+<table><thead><tr><th>Поле</th><th>Один шаг</th><th>Нагрузка</th></tr></thead><tbody id="rows"></tbody></table>
+<small id="gpu"></small>
+<script src="nca.js"></script>
+<script>
+'use strict';
+(async () => {
+  const $ = (id) => document.getElementById(id), num = (x, d) => x.toLocaleString('ru', { maximumFractionDigits: d });
+  const frame = () => new Promise(requestAnimationFrame);
+  let s = 7; const rand = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  try {
+    const gl = $('c').getContext('webgl2', { powerPreference: 'high-performance' });
+    if (!gl) throw new Error('Нет WebGL2');
+    const info = gl.getExtension('WEBGL_debug_renderer_info'); $('gpu').textContent = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '';
+    // Веса случайные: скорость не зависит от того, чему сеть научилась
+    const weights = (n, k) => Float32Array.from({ length: n }, () => (rand() - 0.5) * k);
+    const cases = [[192, 30, 16, 128], [192, 20, 16, 128], [128, 20, 16, 128], [192, 30, 12, 96]];
+    for (const [size, rate, channels, hidden] of cases) {
+      const nca = createNCA(gl, { channels, hidden, width: size, height: size });
+      nca.load(weights(hidden * channels * 4, 0.5), weights(hidden, 0.1), weights(channels * hidden, 0.05)); nca.reset(rand); nca.wait();
+      for (let i = 0; i < 20; i++) nca.step(); nca.wait();
+      // Сколько шагов занимают около 40 мс, потом шесть секунд подряд: телефон должен успеть прогреться
+      let batch = 1, times = [];
+      for (;;) { const t = performance.now(); for (let i = 0; i < batch; i++) nca.step(); nca.wait(); if (performance.now() - t > 40 || batch > 500) break; batch *= 2; }
+      for (const end = performance.now() + 6000; performance.now() < end;) {
+        const t = performance.now(); for (let i = 0; i < batch; i++) nca.step(); nca.wait(); times.push((performance.now() - t) / batch);
+        nca.draw(480, 480); await frame();
+      }
+      times.sort((a, b) => a - b); const ms = times[times.length >> 1], load = ms * rate / 10;
+      $('rows').insertAdjacentHTML('beforeend', `<tr><td>${size}×${size}, ${rate} шагов/с${channels === 12 ? ', маленькая сеть' : ''}</td><td>${num(ms, 2)} мс</td><td>${num(load, load < 10 ? 1 : 0)}%</td></tr>`);
+      nca.free();
+    }
+    $('note').textContent = 'Готово. Пришлите снимок этого экрана. До 25% — легко, до 50% — терпимо, больше — сеть надо уменьшать.';
+  } catch (e) { $('note').textContent = 'Не получилось: ' + e.message; }
+})();
+</script>
+</html>
