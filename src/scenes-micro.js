@@ -12,7 +12,7 @@ float dither(){ return fract(52.9829189*fract(dot(gl_FragCoord.xy + uJitter*37.,
 ${code}
 void main(){
   vec2 uv = (gl_FragCoord.xy + uJitter - .5*uRes)/uRes.y; vec3 rd = normalize(uRot*vec3(uv*uFov, 1.)); float px = uFov/uRes.y, far = ${o.far}, t = ${o.near || '.01'}, d; bool hit = false; RAY = rd;
-  for (int i = 0; i < ${o.steps || 110}; i++) { d = map(uCam + rd*t); if (d < px*t*.8 + 2e-4) { hit = true; break; } t += d*${o.safe || '.9'}; if (t > far) break; } if (t < far) hit = true;
+  for (int i = 0; i < int(${o.steps || 110}.*uFine); i++) { d = map(uCam + rd*t); if (d < px*t*.8 + 2e-4) { hit = true; break; } t += d*${o.safe || '.9'}; if (t > far) break; } if (t < far) hit = true;
   vec3 c; RAY = vec3(0);
   if (hit) { vec3 p = uCam + rd*t; float e = max(px*t, 5e-4)*${o.soft || '1.5'}; vec2 k = vec2(1,-1);
     vec3 N = normalize(k.xyy*map(p + k.xyy*e) + k.yyx*map(p + k.yyx*e) + k.yxy*map(p + k.yxy*e) + k.xxx*map(p + k.xxx*e));
@@ -62,7 +62,7 @@ void main(){
         c = mix(back, c, in_); outColor = vec4(c*(1.1 - .35*dot(UV,UV)), 1.); }`],
     grow: [FRAG + BICUBIC + 'uniform sampler2D uTex; void main(){ vec2 q = gl_FragCoord.xy/uRes; vec3 a = texture(uTex, q).rgb, b = bicubic(uTex, q).rgb; outColor = vec4(max(a + (a - b)*.6, 0.), 1.); }'],
   }, (ctx, s) => {
-    const a = new Float32Array(MOST * 2 * 4), uState = ctx.data(MOST, 2, a), small = ctx.target(Math.round(ctx.w * 0.6), Math.round(ctx.h * 0.6)), LIFE = s.knob('life', 7), mess = s.knob('mess', 0.3), R0 = 0.16;
+    const a = new Float32Array(MOST * 2 * 4), uState = ctx.data(MOST, 2, a), small = ctx.sized(0.6), LIFE = s.knob('life', 7), mess = s.knob('mess', 0.3), R0 = 0.16;
     const make = (x, y, age) => ({ x, y, u: x, v: y, age, life: LIFE * (1 + (s.rand() - 0.5) * mess), hue: s.rand(), turn: s.rand() * 6.28 });
     let cells = [make(0, 0, 3)], born = 0; const view = [0, 0, 0.95];
     return {
@@ -98,7 +98,7 @@ void main(){
   });
 
   // --- Нейроны: импульс бежит по отростку и будит соседей ----------------------------------------------------
-  push({ id: 'neurons', name: 'Нейронная сеть мозга', group: 'micro', duration: 52 }, {
+  push({ id: 'neurons', name: 'Нейронная сеть мозга', group: 'micro', duration: 52, turns: true }, {
     back: [FRAG + NOISE + 'void main(){ vec2 u = UV; float f = fbm(u*1.6 + uSeed + uTime*.01, uTime*.03, 5); outColor = vec4(palette(uPhase + .05 + .2*f)*(.035 + .07*max(f + .2, 0.)) + .001, 1.); }'], ...KIT.netPrograms,
   }, (ctx, s) => {
     const R = (a, b) => a + s.rand() * (b - a), N = s.knob('many', 30), mess = s.knob('mess', 0.24), SPEED = 1.5, seg = [], body = [];
@@ -132,9 +132,9 @@ void main(){
         const due = mail.filter((m) => m[0] <= t); mail = mail.filter((m) => m[0] > t); for (const [, j] of due) { charge[j] += 0.62; if (charge[j] > 1) fire(j, t); }
       },
       draw(out) {
-        const t = s.age, a = a0 + way * t * 0.045, D = 4.6 - 2.1 * Math.min(1, t / 40), cam = [Math.sin(a) * D, 0.5 * Math.sin(t * 0.07 + a0), Math.cos(a) * D], F = frameOf(V.norm(V.add([0.5 * Math.sin(t * 0.05), 0, 0], cam, -1)), [0, 1, 0]).mat;
+        const t = s.age - s.lag, a = a0 + way * t * 0.045, D = 4.6 - 2.1 * Math.min(1, t / 40), cam = [Math.sin(a) * D, 0.5 * Math.sin(t * 0.07 + a0), Math.cos(a) * D], F = frameOf(V.norm(V.add([0.5 * Math.sin(t * 0.05), 0, 0], cam, -1)), [0, 1, 0]).mat, eye = KIT.orbit(s.view, cam, F);
         ctx.write(uFire, fires); ctx.run('back', out.color, { uSeed: s.seed });
-        ctx.run('net', out.color, { uCam: cam, uRot: { mat3: F }, uFov: 1.05, uFog: 0.22, uRun: SPEED, uSolid: 0, uTail: 4.5 }, { uState, uFire }, { blend: 'over', tris: seg.length * 6 });
+        ctx.run('net', out.color, { uCam: eye.cam, uRot: { mat3: eye.mat }, uFov: 1.05, uFog: 0.22, uRun: SPEED, uSolid: 0, uTail: 4.5 }, { uState, uFire }, { blend: 'over', tris: seg.length * 6 });
       },
       facts: () => [`нейронов ${n}, связей ${links.length}`, `импульсов с начала показа: ${total}`],
     };

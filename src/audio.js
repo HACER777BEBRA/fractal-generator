@@ -2,7 +2,7 @@
 window.createAudio = function () {
   'use strict';
   const A = { on: false, bass: 0, mid: 0, treble: 0, beat: 0, label: '' };
-  let ctx, analyser, spectrum, stopSource = null;
+  let ctx, analyser, spectrum, fine, lines, stopSource = null;
   const peak = [0.1, 0.1, 0.1];
   let slowBass = 0;
 
@@ -11,6 +11,10 @@ window.createAudio = function () {
     ctx.resume();
     analyser = analyser || Object.assign(ctx.createAnalyser(), { fftSize: 1024, smoothingTimeConstant: 0.55 });
     spectrum = spectrum || new Uint8Array(analyser.frequencyBinCount);
+    if (!fine) { // второй разбор, подробный: у первого шаг около 47 Гц, соседние ноты он не различает
+      fine = Object.assign(ctx.createAnalyser(), { fftSize: 8192, smoothingTimeConstant: 0.6 });
+      lines = new Float32Array(fine.frequencyBinCount); analyser.connect(fine);
+    }
     const stop = make(ctx, analyser);
     stopSource = stop; A.on = true; A.label = label;
   }
@@ -43,6 +47,23 @@ window.createAudio = function () {
       src.connect(an); src.connect(c.destination);
       return () => { el.pause(); src.disconnect(); URL.revokeObjectURL(url); };
     }, file.name);
+  };
+
+  // Самые громкие тоны сейчас: [{ hz, level }], level — от 0 до 1 относительно главного. Тишина — пустой список
+  A.tones = (max = 4, lo = 55, hi = 2100) => {
+    if (!A.on) return [];
+    fine.getFloatFrequencyData(lines);
+    const hz = ctx.sampleRate / fine.fftSize, found = [];
+    for (let i = Math.max(2, Math.floor(lo / hz)); i <= hi / hz; i++) {
+      const a = lines[i - 1], b = lines[i], c = lines[i + 1];
+      if (b < -75 || b < a || b <= c) continue;
+      const at = (i + 0.5 * (a - c) / (a - 2 * b + c || -1)) * hz; // вершина между отсчётами
+      found.push({ hz: at, level: 10 ** (b / 20) * Math.sqrt(at) }); // басы в записях громче, без поправки они заглушали бы мелодию
+    }
+    found.sort((a, b) => b.level - a.level); found.length = Math.min(found.length, max);
+    const top = found.length ? found[0].level : 1;
+    for (const f of found) f.level /= top;
+    return found;
   };
 
   A.update = (dt) => {

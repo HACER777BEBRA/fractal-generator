@@ -38,7 +38,7 @@ vec3 air(vec3 c, vec3 rd, float t){ float f = exp(-t*t*.009); return mix(bright(
     } });
 
   // --- Растущий город: дома поднимаются волнами ----------------------------------------------------------------
-  space('grow-city', 'Растущий город', { group: 'city', duration: 50, march: solid(TOWERS + `
+  space('grow-city', 'Растущий город', { group: 'city', duration: 50, turns: [-0.7, 0.35], march: solid(TOWERS + `
 float tall(vec2 i, out float age){ vec3 h = hash3(vec3(i, 15.)); float r = length(i + .5), at = uTime + 1.5 - r*.95 - h.x*4., cyc = floor(at/34.); age = at - cyc*34.; vec3 g = hash3(vec3(i, 20. + cyc)); float k = smoothstep(0., 3.5, age), core = exp(-r*r*.006); k += .12*sin(min(age, 5.)*3.)*exp(-age*1.2)*step(.5, age); k *= 1. - smoothstep(31.5, 34., age); if (cyc < 0.) k = 0.;
   float H = g.x < .16 ? .06 : .25 + g.y*.9 + 3.6*pow(g.z, 3.)*core; return max(H*k*uTall, .02); }
 float map(vec3 p){ vec2 i = floor(p.xz); if (p.y > 5.4) return p.y - 5.1; vec3 q = vec3(fract(p.x) - .5, p.y, fract(p.z) - .5); vec3 g = hash3(vec3(i, 6.)); float age, H = tall(i, age), w = .36 + .05*g.x, b; info = vec4(i, H, g.y); b = box(q - vec3(0., H*.5 - .5, 0.), vec3(w, H*.5 + .5, w) - .02) - .02;
@@ -51,7 +51,7 @@ vec3 shade(vec3 p, vec3 N, vec3 rd, float t, float ao){ map(p - N*.002); vec4 b 
 vec3 air(vec3 c, vec3 rd, float t){ return mix(sky(rd), c, exp(-pow(max(t - 13., 0.)*.055, 1.6))); }`, { far: '46.', steps: 190, safe: '.92', ao: '.05', near: '2.' }),
     pilot(s) {
       const a0 = s.rand() * 6.28, w = s.rand() < 0.5 ? -1 : 1, p = { fov: 0.62, facts: () => ['дома растут от центра кругами, а отжившие уступают место новым'] };
-      p.step = (t) => { const a = a0 + w * t * 0.055, D = 17 + 3.5 * Math.sin(t * 0.06), h = 12 + 2.5 * Math.sin(t * 0.08 + a0); p.cam = [Math.sin(a) * D, h, Math.cos(a) * D]; p.rot = frameOf(V.norm(V.add([0, 0.6, 0], p.cam, -1)), [0, 1, 0]).mat; };
+      p.step = (_, t = _) => { const a = a0 + w * t * 0.055, D = 17 + 3.5 * Math.sin(t * 0.06), h = 12 + 2.5 * Math.sin(t * 0.08 + a0); p.cam = [Math.sin(a) * D, h, Math.cos(a) * D]; p.rot = frameOf(V.norm(V.add([0, 0.6, 0], p.cam, -1)), [0, 1, 0]).mat; };
       p.step(0); return p;
     } });
 
@@ -138,7 +138,7 @@ vec3 shade(vec3 p, vec3 N, vec3 rd, float t, float ao){ bool water = p.y < solid
   if (water) { float k = 1./(1. + t*t*.06), e = .02, T = uTime*.35; vec2 u = p.xz, g = vec2(0); // рябь: наклон поверхности воды
     for (int i = 0; i < 3; i++) { vec2 o = u + vec2(i == 1, i == 2)*e; float n = noise(vec3(o*2.6, T)) + .3*noise(vec3(o*8., T*2.)); if (i == 0) g -= n; else if (i == 1) g.x += n; else g.y += n; } W = vec3(-g.x/e*uRipple*.007*k, 1., -g.y/e*uRipple*.007*k);
     vec2 c = cellOf(p); if (lit(c) > .5) { vec2 o = u - lampAt(c).xz; float r = length(o); W += vec3(o.x, 0., o.y)/(r + .01)*.018*k*sin(r*42. - uTime*5.)*exp(-r*4.5); } W = normalize(W);
-    R = reflect(rd, W); R.y = max(R.y, .004); s = .02; hit = false; for (int i = 0; i < 90; i++) { float d = solids(p + R*s); if (d < .0015 + s*.0012) { hit = true; break; } s += d*.95; if (s > 24. || p.y + R.y*s > 4.4) break; } // отражение — ещё один луч
+    R = reflect(rd, W); R.y = max(R.y, .004); s = .02; hit = false; for (int i = 0; i < int(90.*uFine); i++) { float d = solids(p + R*s); if (d < .0015 + s*.0012) { hit = true; break; } s += d*.95; if (s > 24. || p.y + R.y*s > 4.4) break; } // отражение — ещё один луч
     q = p + R*s; lamp = mat_; F = .42 + .58*pow(1. - max(dot(-rd, W), 0.), 3.); }
   if (!hit) col = sky(R); else if (lamp > .5) col = lampGlow(q); else { if (water) { vec2 k = vec2(1,-1); float e = .002 + s*.001; M = normalize(k.xyy*stone(q + k.xyy*e) + k.yyx*stone(q + k.yyx*e) + k.yxy*stone(q + k.yxy*e) + k.xxx*stone(q + k.xxx*e)); } col = wallLight(q, M, R, water ? clamp(stone(q + M*.12)/.12, .2, 1.) : ao); }
   if (!water) return col; if (hit) col = haze(col, R, s); return mix((palette(uPhase + .12)*.1 + .004)*(.5 + .5*ao), col, F); }

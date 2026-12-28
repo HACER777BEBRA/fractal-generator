@@ -100,7 +100,7 @@
       'vec4 g = bicubic(uGas, gl_FragCoord.xy/uRes); outColor = vec4(g.rgb + col*g.a, 1.);')],
     },
     create(ctx, s) {
-      const gas = ctx.target(Math.ceil(ctx.w / 2), Math.ceil(ctx.h / 2));
+      const gas = ctx.sized(0.5);
       return { draw(out) {
         ctx.run('gas', gas, { uSeed: s.seed });
         ctx.run('stars', out.color, { uSeed: s.seed }, { uGas: gas });
@@ -119,9 +119,9 @@
         x += .3*noise(vec3(x*.8, t*2., z)) + .12*noise(vec3(x*2.5, t*4., z + 9.));
         float base = -.12 + z*.07 + uWave*noise(vec3(x*.9, t*1.5, z*5.)) + .2*noise(vec3(x*2.9, t*3., z*5. + 2.)) + .035*noise(vec3(x*9., t*5., z));
         float y = p.y - base; if (y < -.06) continue;
+        float len = uTall*(.05 + .2*max(noise(vec3(x*2., t*2., z + 20.)) + .45, 0.)); if (y > 16.*len) continue;
+        float on = smoothstep(-.12, .25, noise(vec3(x*.9, t*1.7, z + 40.))); if (on <= 0.) continue;
         float rays = .45 + uRays*noise(vec3(x*16., t*5., z)) + .5*noise(vec3(x*48., t*8., z + 4.));
-        float len = uTall*(.05 + .2*max(noise(vec3(x*2., t*2., z + 20.)) + .45, 0.));
-        float on = smoothstep(-.12, .25, noise(vec3(x*.9, t*1.7, z + 40.)));
         float v = smoothstep(-.03, .012, y)*exp(-max(y, 0.)/len)*max(rays, 0.)*on;
         c += v*mix(bright(uPhase + .03*z), bright(uPhase + .33), smoothstep(0., .3, y))*(1.5 - .13*z);
       }

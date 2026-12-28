@@ -49,13 +49,14 @@ window.createZoom = function (E) {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ORBIT_W, 2, gl.RG, gl.FLOAT, orbitData);
   }
 
-  function iterations(f, size) {
-    if (!f.deep) return f.iter;
-    return Math.min(3200, Math.round(400 + 70 * Math.max(0, Math.log2(f.height / size))));
+  // detail — качество из меню. Короткие циклы (iter меньше 60) не трогаем: от их длины зависит сама форма
+  function iterations(f, size, detail = 1) {
+    if (!f.deep) return f.iter < 60 ? f.iter : Math.round(f.iter * detail);
+    return Math.round(Math.min(3200, 400 + 70 * Math.max(0, Math.log2(f.height / size))) * detail);
   }
 
   // center — опорная точка, view = { size, angle, off: [x, y] } относительно неё
-  function drawFractal(s, dst, w, h, center, view, jx, jy) { // w, h — сколько точек считать
+  function drawFractal(s, dst, w, h, center, view, jx, jy, detail) { // w, h — сколько точек считать
     const { f } = s, p = E.finish(programOf(f));
     pass(p, dst, w, h);
     const c = Math.cos(view.angle) * view.size, n = Math.sin(view.angle) * view.size;
@@ -64,7 +65,7 @@ window.createZoom = function (E) {
     gl.uniform2f(p.u.uOffset, view.off[0], view.off[1]);
     gl.uniformMatrix2fv(p.u.uView, false, [c, n, -n, c]);
     for (const { key, def } of f.knobs) if (p.u[key]) gl.uniform1f(p.u[key], s.knob(key, def));
-    if (p.u.uMaxIter) gl.uniform1i(p.u.uMaxIter, iterations(f, view.size));
+    if (p.u.uMaxIter) gl.uniform1i(p.u.uMaxIter, iterations(f, view.size, detail));
     if (f.deep) { bind(p, 'uOrbit', 0, s.orbit.tex); gl.uniform2i(p.u.uOrbitLen, ...s.orbit.len); }
     draw();
   }
@@ -74,7 +75,7 @@ window.createZoom = function (E) {
   function probe(s, center, size) {
     const { f } = s;
     if (f.deep) setOrbit(s, center[0], center[1]);
-    drawFractal(s, probeTarget.fb, PROBE, PROBE, center, { size, angle: 0, off: [0, 0] }, 0, 0);
+    drawFractal(s, probeTarget.fb, PROBE, PROBE, center, { size, angle: 0, off: [0, 0] }, 0, 0); // без detail: место не должно зависеть от настроек
     gl.readPixels(0, 0, PROBE, PROBE, gl.RGBA, gl.FLOAT, probeData);
     const mu = new Float32Array(PROBE * PROBE), out = [];
     for (let i = 0; i < mu.length; i++) { mu[i] = probeData[i * 4]; if (mu[i] >= 0) out.push(mu[i]); }
@@ -158,12 +159,12 @@ window.createZoom = function (E) {
 
   function halton(i, b) { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; }
 
-  function render(s, { cur, hist, g, frame, time }) {
+  function render(s, { cur, hist, g, frame, time, detail }) {
     const { w, h } = cur, view = viewOf(s);
     const ji = (frame % 16) + 1, jx = halton(ji, 2) - 0.5, jy = halton(ji, 3) - 0.5;
     // Тяжёлой формуле даём меньше точек, каждый кадр в новых местах
     const gw = Math.round(w * s.quality), gh = Math.round(h * s.quality);
-    drawFractal(s, g.fb, gw, gh, s.goal.center, view, jx, jy);
+    drawFractal(s, g.fb, gw, gh, s.goal.center, view, jx, jy, detail);
     pass(shade, cur.fb, w, h);
     bind(shade, 'uG', 0, g.tex); bind(shade, 'uHist', 1, hist.tex);
     gl.uniform2f(shade.u.uGRes, gw, gh);
@@ -198,7 +199,7 @@ window.createZoom = function (E) {
 
   return {
     build, render, advance,
-    iterations: (s) => iterations(s.f, s.f.height * Math.pow(2, -s.zoom)),
+    iterations: (s, detail) => iterations(s.f, s.f.height * Math.pow(2, -s.zoom), detail),
     dispose(s) { if (s.orbit) { gl.deleteTexture(s.orbit.tex); s.orbit = null; } },
   };
 };

@@ -11,14 +11,14 @@ float trap;
 ${de}
 vec3 normal(vec3 p, float e){ vec2 k = vec2(1,-1);
   return normalize(k.xyy*de(p + k.xyy*e) + k.yyx*de(p + k.yyx*e) + k.yxy*de(p + k.yxy*e) + k.xxx*de(p + k.xxx*e)); }
-float shadow(vec3 p, vec3 l, float far){ float s = 1., t = far*.012;
-  for (int i = 0; i < 22; i++) { float d = de(p + l*t); s = min(s, 9.*d/t); t += clamp(d, far*.006, far*.08); if (s < .02 || t > far*.5) break; }
+float shadow(vec3 p, vec3 l, float far){ float s = 1., t = far*.012; // короче обычного тень не считаем: она не дошла бы до преграды, и сцена посветлела бы
+  for (int i = 0; i < int(22.*max(uFine, 1.)); i++) { float d = de(p + l*t); s = min(s, 9.*d/t); t += clamp(d, far*.006, far*.08); if (s < .02 || t > far*.5) break; }
   return clamp(s, 0., 1.); }
 void main(){
   vec2 uv = (gl_FragCoord.xy + uJitter - .5*uRes)/uRes.y;
   vec3 rd = normalize(uRot*vec3(uv*uFov, 1.)); float far = ${o.far}, t = ${o.near || '0.'}, d = 1., n = 0.;
   float px = uFov/uRes.y;
-  for (int i = 0; i < ${o.steps || 120}; i++) { d = de(uCam + rd*t); if (d < px*t*${o.lod || '.7'} + 1e-6 || t > far) break; t += d*${o.safe || '.9'}; n += 1.; }
+  for (int i = 0; i < int(${o.steps || 120}.*uFine); i++) { d = de(uCam + rd*t); if (d < px*t*${o.lod || '.7'} + 1e-6 || t > far) break; t += d*${o.safe || '.9'}; n += 1.; }
   vec3 fog = palette(uPhase + .5 + .25*rd.y)*.055 + bright(uPhase + .42)*.02, c = fog;
   vec3 L = normalize(uRot*vec3(.55, .65, -.35));
   if (t < far) {
@@ -35,7 +35,7 @@ void main(){
     c += bright(hue + .4)*pow(clamp(1. - tr*${o.ember || '3.'}, 0., 1.), 3.)*ao*(.45 + 1.6*uBass); // тлеющие прожилки
     c = mix(fog, c, exp(-2.6*pow(t/far, 1.6)));
   }
-  c += bright(uPhase + .42)*pow(n/float(${o.steps || 120}), 2.2)*(.22 + .3*uBass); // ореол там, где луч скользил вдоль
+  c += bright(uPhase + .42)*pow(min(n/float(${o.steps || 120}), 1.), 2.2)*(.22 + .3*uBass); // ореол там, где луч скользил вдоль
   outColor = vec4(min(c, 6.), min(t, far));
 }`;
 
@@ -67,27 +67,41 @@ void main(){ vec2 q = gl_FragCoord.xy/uRes; vec3 a = texture(uTex, q).rgb, b = b
     return { mat: [...r, ...u, ...dir], up: u, right: r };
   }
 
-  // pilot(s) возвращает { cam, rot, fov?, morph?, step(t), facts?() }
+  // Поворот мышью: камера облетает центр сцены. Сначала вокруг своей оси «вправо», потом вокруг вертикали — так нет рывка над полюсом
+  function orbit([yaw, pitch], cam, mat) {
+    const r = mat.slice(0, 3), u = mat.slice(3, 6), f = mat.slice(6), c = Math.cos(pitch), s = Math.sin(pitch), C = Math.cos(yaw), S = Math.sin(yaw);
+    const u1 = V.add(V.add([0, 0, 0], u, c), f, -s), f1 = V.add(V.add([0, 0, 0], f, c), u, s);
+    const spin = ([x, y, z]) => [x * C + z * S, y, z * C - x * S];
+    const p = V.add(V.add(V.add([0, 0, 0], r, V.dot(cam, r)), u1, V.dot(cam, u)), f1, V.dot(cam, f));
+    return { cam: spin(p), mat: [...spin(r), ...spin(u1), ...spin(f1)] };
+  }
+
+  // step(t, look): look — время автоповорота, оно стоит, пока сцену держат мышью
+  // pilot(s) возвращает { cam, rot, fov?, morph?, step(t), facts?(), warm? }; warm — долгий поиск старта, как у сцен
   function space(id, name, o) {
     SCENES.push({
-      id, name, group: o.group || 'space', duration: o.duration || 55,
+      id, name, group: o.group || 'space', duration: o.duration || 55, turns: o.turns,
       programs: { march: [o.march || MARCH(o.de, o)], resolve: [RESOLVE], show: [SHOW] },
       create(ctx, s) {
-        const h = Math.min(800, Math.round(ctx.h * 0.75)), w = Math.round(h * ctx.w / ctx.h);
-        const raw = ctx.target(w, h), hist = KIT.swap(() => ctx.target(w, h));
+        const raw = ctx.sized(0.75, { max: 800 }), hist = KIT.swap(() => ctx.sized(0.75, { max: 800, keep: true })); // keep: иначе при смене чёткости сглаживание началось бы заново
         const p = o.pilot(s);
         const hold = () => { if ('uMorph' in s.pinned) p.morph = s.pinned.uMorph; if ('uFov' in s.pinned) p.fov = s.pinned.uFov; };
         hold();
-        let frame = 0, cam0 = p.cam, rot0 = p.rot;
+        let frame = 0, cam0 = p.cam, rot0 = p.rot, n = 0, was = p;
+        const between = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
         return {
-          step(t) { p.step(t); hold(); },
+          // Время считаем по шагам: за один кадр их бывает несколько, и s.age у них общий
+          step() { was = { cam: p.cam, rot: p.rot }; p.step(++n / 60, n / 60 - s.lag); hold(); },
           facts: p.facts,
+          warm: p.warm && [p.warm[0], (i) => { p.warm[1](i); cam0 = p.cam; rot0 = p.rot; }],
           draw(out) {
-            const view = { uCam: p.cam, uRot: { mat3: p.rot }, uFov: p.fov || 1.25, uMorph: p.morph || 0 };
+            // Кадры не совпадают с шагами 1/60 с, поэтому камера рисуется между двумя последними шагами
+            const k = Math.min(1, Math.max(0, s.debt + 0.25)), { cam, mat: rot } = orbit(s.view, between(was.cam, p.cam, k), between(was.rot, p.rot, k));
+            const view = { uCam: cam, uRot: { mat3: rot }, uFov: p.fov || 1.25, uMorph: p.morph || 0 };
             const j = (frame % 16) + 1;
             ctx.run('march', raw, { ...view, uSeed: s.seed, uJitter: [halton(j, 2) - 0.5, halton(j, 3) - 0.5] });
             ctx.run('resolve', hist.b, { ...view, uCam0: cam0, uRot0: { mat3: rot0 }, uFirst: frame++ ? 0 : 1 }, { uTex: raw, uHist: hist.a });
-            hist.flip(); cam0 = p.cam; rot0 = p.rot;
+            hist.flip(); cam0 = cam; rot0 = rot;
             ctx.run('show', out.color, {}, { uTex: hist.a });
           },
         };
@@ -111,49 +125,82 @@ void main(){ vec2 q = gl_FragCoord.xy/uRes; vec3 a = texture(uTex, q).rgb, b = b
   // Автопилот: сам ищет дорогу внутри любой фигуры, заданной расстоянием de(p)
   function explorer(s, de, size, o = {}) {
     const R = () => s.rand() * 2 - 1;
-    const cast = (p, d, far) => { let t = 0; for (let i = 0; i < 110 && t < far; i++) { const q = de(V.add(p, d, t)); if (q < 0.004) break; t += q; } return Math.min(t, far); };
+    const cast = (p, d, far, thick = 0.004) => { let t = 0; for (let i = 0; i < 110 && t < far; i++) { const q = de(V.add(p, d, t)); if (q < thick) break; t += q; } return Math.min(t, far); };
     // Старт — просторное место внутри, но не снаружи: оттуда почти все лучи упираются в стены
     const out = size * 2.5; // дальше стен быть не может
     let cam = [0, 0, size * 1.2], best = o.room || 0.03;
-    for (let i = 0; i < 1500; i++) {
+    // Самое просторное место бывает серединой глухого кармана с голыми стенами. С o.view старт
+    // выбирается по дальности обзора: важны и открытость, и разница между ближним и дальним.
+    // Это долго, поэтому каждый вызов проверяет одно место, а вызывает их разгон warm
+    let top = 0;
+    const scout = () => {
+      for (let i = 0; i < 100; i++) {
+        const p = [R() * size * 0.8, R() * size * 0.8, R() * size * 0.8];
+        if (de(p) <= best) continue;
+        let sum = 0, sq = 0, k = 0;
+        for (; k < 24; k++) { const len = cast(p, V.norm([R(), R(), R()]), out); if (len >= out) break; const v = Math.min(len, 2); sum += v; sq += v * v; }
+        if (k < 24) continue;
+        const mean = sum / 24, score = mean + Math.sqrt(Math.max(0, sq / 24 - mean * mean));
+        if (score > top) { top = score; cam = p; }
+        return;
+      }
+    };
+    for (let i = 0; !o.view && i < 1500; i++) {
       const p = [R() * size * 0.8, R() * size * 0.8, R() * size * 0.8], d = de(p);
       if (d <= best) continue;
       let k = 0;
       while (k < 24 && cast(p, V.norm([R(), R(), R()]), out) < out) k++;
       if (k === 24) { best = d; cam = p; }
     }
-    const seek = (dir, spread, n) => {
-      let top = -1, found = dir;
+    // Луч толщиной с камеру: в щель, куда она не пролезет, не зовёт. У самой стены тоньше, иначе не отойти
+    const clear = (d, far) => cast(cam, d, far, Math.min(0.016, de(cam) * 0.8));
+    // луч никуда не упёрся — там выход наружу, туда не летим
+    const worth = (d, dir) => { const len = clear(d, out); return len >= out ? 0 : Math.min(len, 1) * (0.55 + 0.45 * V.dot(d, dir)); };
+    const seek = (dir, spread, n, top = -1) => { // top — оценка нынешнего пути: меняем его только на заметно лучший
+      let found = dir;
       for (let i = 0; i < n; i++) {
-        const d = V.norm(V.add(dir, [R(), R(), R()], spread)), len = cast(cam, d, out);
-        // луч никуда не упёрся — там выход наружу, туда не летим
-        const score = len >= out ? 0 : Math.min(len, 1) * (0.55 + 0.45 * V.dot(d, dir));
+        const d = V.norm(V.add(dir, [R(), R(), R()], spread)), score = worth(d, dir);
         if (score > top) { top = score; found = d; }
       }
       return found;
     };
-    let dir = seek(V.norm([R(), R(), R()]), 4, 60), goal = dir, up = [0.1, 1, 0.05], speed = 0, n = 0;
-    let f = frameOf(dir, up); up = f.up;
+    let dir = [0, 0, 1], goal = dir, up = [0.1, 1, 0.05], speed = 0, n = 0, spin = [0, 0, 0], move = [0, 0, 0], wall = [0, 0, 0];
+    const cosy = (o.room || 0.03) * 1.4; // ближе к стене камеру начинает относить в сторону
+    let f = frameOf(dir, up);
+    const depart = () => { dir = goal = seek(V.norm([R(), R(), R()]), 4, 60); f = frameOf(dir, up); up = f.up; p.cam = cam; p.rot = f.mat; };
     const p = {
       cam, rot: f.mat, fov: o.fov || 1.35, morph: o.morph || 0,
       step() {
-        if (n++ % 12 === 0) goal = seek(goal, 0.55, 14);
-        const room = de(cam);
-        dir = V.norm(V.add(dir, goal, 0.012));
-        speed += (Math.min(o.speed || 0.0024, room * 0.05) - speed) * 0.06;
-        let next = V.add(cam, dir, speed);
-        if (de(next) < 0.012) { goal = seek(V.norm([R(), R(), R()]), 3, 30); next = cam; speed = 0; } // тупик — разворот
-        cam = next;
+        if (n++ % 12 === 0) {
+          const len = clear(goal, out);
+          goal = len < 0.12 || len >= out ? seek(goal, 3, 30) : seek(goal, 0.55, 14, worth(goal, goal) * 1.15); // впереди тупик — ищем во все стороны
+        }
+        goal = V.norm(V.add(V.add(goal, f.right, 0.0016 * Math.sin(n * 0.006)), up, 0.001 * Math.sin(n * 0.0043))); // без этого в просторном месте курс застывает
+        // Поворот — как у тяжёлой камеры: цель меняет не направление, а скорость поворота
+        const cos = Math.max(-1, Math.min(1, V.dot(dir, goal))), side = V.norm(V.add(goal, dir, -cos)), pull = Math.min(Math.acos(cos), 0.6);
+        spin = V.add(V.add(spin, side, pull * 0.0004), spin, -0.04);
+        spin = V.add(spin, dir, -V.dot(spin, dir));
+        dir = V.norm(V.add(dir, spin));
+        // Тормозим заранее, по расстоянию до стены впереди и вокруг
+        const room = de(cam), soon = Math.min(room, de(V.add(cam, move, 15))), most = Math.min(o.speed || 0.0024, soon * 0.05), e = room * 0.5;
+        speed += (Math.min(most, clear(dir, 0.2) * 0.03) - speed) * 0.05;
+        const away = V.norm([[e, 0, 0], [0, e, 0], [0, 0, e]].map((d) => de(V.add(cam, d)) - de(V.add(cam, d, -1))));
+        wall = V.add(wall, V.add(away, wall, -1), 0.05);
+        const want = V.add(V.add([0, 0, 0], dir, speed), wall, most * Math.max(0, 1 - soon / cosy));
+        move = V.add(move, V.add(want, move, -1), 0.08);
+        const next = V.add(cam, move), left = de(next);
+        if (left > 0.008 || left >= room) cam = next; else move = V.add([0, 0, 0], move, 0.9);
         f = frameOf(dir, V.norm(V.add(up, f.right, 0.0012))); up = f.up;
         p.cam = cam; p.rot = f.mat;
       },
       facts: () => [...(o.facts || []), `до ближайшей стены ${de(cam).toFixed(3)}`],
     };
+    if (o.view) p.warm = [41, (i) => (i < 40 ? scout() : depart())]; else depart();
     return p;
   }
   function boxPilot(s) {
     const scale = s.knob('uMorph', [2, 2.1, 2.2, 2.35][Math.floor(s.rand() * 4)]);
-    return explorer(s, (p) => boxDistance(p, scale), 2 * (scale + 1) / (scale - 1), { morph: scale, facts: [`масштаб складывания ${scale.toFixed(2)}`] });
+    return explorer(s, (p) => boxDistance(p, scale), 2 * (scale + 1) / (scale - 1), { view: true, morph: scale, facts: [`масштаб складывания ${scale.toFixed(2)}`] });
   }
   space('mandelbox', 'Мандельбокс', {
     far: '2.6', tint: '.75', ember: '2.2', steps: 140, lod: '1.2', light: '1.6', pilot: boxPilot, duration: 60,
@@ -170,7 +217,7 @@ void main(){ vec2 q = gl_FragCoord.xy/uRes; vec3 a = texture(uTex, q).rgb, b = b
 
   // --- Мандельбульб: облёт с постепенным сближением ------------------------------------
   space('mandelbulb', 'Мандельбульб', {
-    far: '6.', tint: '.95', ember: '1.6', steps: 110, safe: '.85',
+    far: '6.', tint: '.95', ember: '1.6', steps: 110, safe: '.85', turns: true,
     de: `float de(vec3 p){
       vec3 z = p; float dr = 1., r = length(z); trap = 1e9;
       if (r > 1.6) { trap = 1.; return r - 1.3; }
@@ -184,10 +231,10 @@ void main(){ vec2 q = gl_FragCoord.xy/uRes; vec3 a = texture(uTex, q).rgb, b = b
     }`,
     pilot(s) {
       const a0 = s.rand() * 6.28, sp = (s.rand() < 0.5 ? -1 : 1) * 0.075, p = { fov: 1.05, facts: () => [`расстояние до центра ${Math.hypot(...p.cam).toFixed(2)} радиуса`] };
-      p.step = (t) => {
-        const a = a0 + t * sp, e = 0.55 * Math.sin(t * 0.06 + a0), k = Math.min(1, t / 34), dist = 3.1 - 1.55 * k * k * (3 - 2 * k);
+      p.step = (t, look = t) => {
+        const a = a0 + look * sp, e = 0.55 * Math.sin(look * 0.06 + a0), k = Math.min(1, look / 34), dist = 3.1 - 1.55 * k * k * (3 - 2 * k);
         p.cam = [Math.cos(a) * Math.cos(e) * dist, Math.sin(e) * dist, Math.sin(a) * Math.cos(e) * dist];
-        const aim = [0.35 * k * Math.sin(a), 0.3 * k * Math.sin(t * 0.05), -0.35 * k * Math.cos(a)];
+        const aim = [0.35 * k * Math.sin(a), 0.3 * k * Math.sin(look * 0.05), -0.35 * k * Math.cos(a)];
         p.rot = frameOf(V.norm(V.add(aim, p.cam, -1)), [0, 1, 0]).mat;
         p.morph = 0.55 * Math.sin(t * 0.09);
       };
@@ -223,12 +270,12 @@ void main(){ vec2 q = gl_FragCoord.xy/uRes; vec3 a = texture(uTex, q).rgb, b = b
         const i = Math.floor(u), f = u - i, m = (k) => V.add([0, 0, 0], V.add(nodes[k], nodes[k + 1]), 0.5), a = m(i), b = nodes[i + 1], c = m(i + 1);
         return [0, 1, 2].map((k) => a[k] * (1 - f) ** 2 + 2 * b[k] * f * (1 - f) + c[k] * f * f);
       };
-      let u = 0, up = [0, 1, 0], dir = [0, 0, 1];
+      let u = 0, up = [0, 1, 0], dir = V.norm(V.add(at(0.42), at(0), -1)), aim = dir;
       const p = { cam: at(0), rot: frameOf(dir, up).mat, fov: 1.5, facts: () => [`пройдено ${Math.round(u * 2 * 27)} малых клеток`] };
       p.step = () => {
         u += 0.0052;
         const ahead = V.add(at(u + 0.42), at(u), -1);
-        dir = V.norm(V.add(dir, V.norm(ahead), 0.045));
+        aim = V.norm(V.add(aim, V.norm(ahead), 0.09)); dir = V.norm(V.add(dir, aim, 0.09)); // два сглаживания подряд: поворот начинается и кончается мягко
         const f = frameOf(dir, V.norm(V.add(up, frameOf(dir, up).right, 0.0022))); up = f.up;
         p.cam = at(u); p.rot = f.mat;
       };
@@ -236,5 +283,5 @@ void main(){ vec2 q = gl_FragCoord.xy/uRes; vec3 a = texture(uTex, q).rgb, b = b
     },
   });
 
-  Object.assign(KIT, { space, explorer, frameOf, V });
+  Object.assign(KIT, { space, explorer, frameOf, orbit, V, RESOLVE, SHOW, halton });
 })();

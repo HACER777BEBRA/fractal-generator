@@ -6,15 +6,21 @@
     vec3 stars(vec3 v, float n){ vec3 p = v*n, i = floor(p), h = hash3(i); if (h.z > .03) return vec3(0);
       float d = length(p - i - .25 - .5*hash3(i + 91.)); return mix(vec3(.6,.75,1.), vec3(1.,.8,.6), h.x)*exp(-d*d*60.)*(.3 + 60.*(.03 - h.z)); }`;
 
+  // Поворот мышью: камера облетает начало координат, как KIT.orbit
+  const ORBIT = `
+    uniform vec2 uGaze; uniform float uLag;
+    void orbit(inout vec3 p, inout vec3 f, inout vec3 r, inout vec3 u){ float c = cos(uGaze.y), s = sin(uGaze.y); vec3 f0 = f, u0 = u; f = f0*c + u0*s; u = u0*c - f0*s;
+      p = r*dot(p, r) + u*dot(p, u0) + f*dot(p, f0); mat2 m = rot(-uGaze.x); p.xz = m*p.xz; f.xz = m*f.xz; r.xz = m*r.xz; u.xz = m*u.xz; }`;
+
   // --- Чёрная дыра: луч света изгибается по дороге, диск виден и за ней ------------------
   plate({
-    id: 'black-hole', name: 'Чёрная дыра', group: 'physics', duration: 50, part: 0.7,
+    id: 'black-hole', name: 'Чёрная дыра', group: 'physics', duration: 50, part: 0.7, turns: true,
     params: (s) => ({ uTilt: 0.1 + s.rand() * 0.14, uTurn: s.rand() * 6.28 }),
-    body: `uniform float uTilt, uTurn;` + STARS + `
+    body: `uniform float uTilt, uTurn;` + STARS + ORBIT + `
       float gas(vec2 p, float r, float t){ p = rot(t*5.5*pow(r, -1.5))*p; return fbm(p*.95 + uSeed, r*.5, 5) + .5*noise(vec3(p*4., r*3.)); }
       void main(){
-        float a = uTurn + uTime*.025, e = uTilt + .07*sin(uTime*.07), dist = 17. - 3.5*sin(uTime*.045);
-        vec3 p = dist*vec3(cos(a)*cos(e), sin(e), sin(a)*cos(e)), f = -normalize(p), r = normalize(cross(vec3(.12*sin(uTime*.05), 1, 0), f)), u = cross(f, r);
+        float look = uTime - uLag, a = uTurn + look*.025, e = uTilt + .07*sin(look*.07), dist = 17. - 3.5*sin(look*.045);
+        vec3 p = dist*vec3(cos(a)*cos(e), sin(e), sin(a)*cos(e)), f = -normalize(p), r = normalize(cross(vec3(.12*sin(look*.05), 1, 0), f)), u = cross(f, r); orbit(p, f, r, u);
         vec3 v = normalize(f*1.35 + r*UV.x + u*UV.y), h3 = cross(p, v), col = vec3(0); float h2 = dot(h3, h3), see = 1., close = 99.;
         for (int i = 0; i < 170; i++) {
           float R = length(p), dt = R*.065; if (R < 1.) { see = 0.; break; } if (R > 24. && dot(p, v) > 0.) break;
@@ -41,7 +47,7 @@
   });
 
   // --- Столкновение галактик: два тяжёлых ядра и звёзды, которые чувствуют оба ------------
-  push({ id: 'collision', name: 'Столкновение галактик', group: 'physics', duration: 62 }, {
+  push({ id: 'collision', name: 'Столкновение галактик', group: 'physics', duration: 62, turns: true }, {
     vel: [FRAG + RANDOM + `uniform sampler2D uPos, uVel; uniform vec3 uCore[2], uCoreV[2], uAxis[2]; uniform vec2 uMass;
       vec3 pull(vec3 p){ vec3 a = vec3(0); for (int i = 0; i < 2; i++) { vec3 d = uCore[i] - p; float r2 = dot(d,d) + .003; a += d*uMass[i]/(r2*sqrt(r2)); } return a; }
       void main(){ ivec2 c = ivec2(gl_FragCoord.xy); vec4 p = texelFetch(uPos, c, 0);
@@ -60,7 +66,7 @@
         gl_Position = vec4(q.xy*2.*vec2(uRes.y/uRes.x, 1.), 0., 1.); gl_PointSize = uSize*(star > .985 ? 2.2 : 1.); }`],
     fade: [FADE], tone: [TONE],
   }, (ctx, s) => {
-    const full = () => ctx.target(640, 320, { full: true }), pos = swap(full), vel = swap(full), n = 640 * 320;
+    const m0 = ctx.many(320), full = () => ctx.target(640, m0, { full: true }), pos = swap(full), vel = swap(full), n = 640 * m0;
     const k = Math.min(1, 1440 / ctx.h), acc = ctx.target(Math.round(ctx.w * k), Math.round(ctx.h * k), { mips: true });
     [pos.a, vel.a, acc].forEach((t) => ctx.clear(t));
     const R = (a, b) => a + s.rand() * (b - a), axis = () => KIT.V.norm([R(-0.7, 0.7), R(0.4, 1), R(-0.7, 0.7)]);
@@ -84,7 +90,7 @@
       },
       draw(out) {
         ctx.run('fade', acc, {}, {}, { blend: 'fade', keep: 0.72 });
-        ctx.run('dots', acc, { uCam: [turn + s.age * 0.035, 0.5 + 0.35 * Math.sin(s.age * 0.05), 1.1 - 0.0035 * s.age, 0], uSize: Math.max(1, acc.h / 800) }, { uPos: pos.a, uVel: vel.a }, { blend: 'add', points: n });
+        ctx.run('dots', acc, { uCam: [turn + (s.age - s.lag) * 0.035 + s.view[0], 0.5 + 0.35 * Math.sin((s.age - s.lag) * 0.05) + s.view[1], 1.1 - 0.0035 * s.age, 0], uSize: Math.max(1, acc.h / 800) }, { uPos: pos.a, uVel: vel.a }, { blend: 'add', points: n });
         ctx.mips(acc); ctx.run('tone', out.color, { uGain: 0.8, uGamma: 1.15, uBright: 2.6 }, { uTex: acc });
       },
       facts: () => [`${n.toLocaleString('ru')} звёзд`, gap < 0.06 ? 'ядра слились' : `между ядрами ${(gap * 200).toFixed(0)} тысяч световых лет`],
@@ -92,25 +98,60 @@
   });
 
   // --- Магнитный маятник -------------------------------------------------------------------
-  plate({
-    id: 'magnet-pendulum', name: 'Магнитный маятник', group: 'physics', relief: 0.02, part: 0.52, duration: 50,
-    params: (s) => ({ uN: 3 + Math.floor(s.rand() * 3), uDrag: 0.17 + s.rand() * 0.06, uTurn: s.rand() * 6.28 }),
-    body: `uniform float uN, uDrag, uTurn;
+  // Магниты неподвижны: вдали от них исход хаотичен, и от малейшего их сдвига края картинки кипят. Движется только камера.
+  push({ id: 'magnet-pendulum', name: 'Магнитный маятник', group: 'physics', duration: 50 }, {
+    // Выход: x — высота, y — доля магнита, z — яркость, w — собственный свет
+    field: [FRAG + `uniform float uN, uDrag, uTurn; vec2 m[6]; int n;
+      float well(vec2 p){ float e = .25*dot(p,p); for (int i = 0; i < n; i++) { vec2 d = m[i] - p; e -= inversesqrt(dot(d,d) + .045); } return e; }
       void main(){
-        vec2 p = rot(uTurn + uTime*.012)*UV*(3.9 - 1.6*smoothstep(0., 45., uTime)) + .35*vec2(sin(uTime*.05), cos(uTime*.04)), v = vec2(0), m[6]; int n = int(uN);
-        for (int i = 0; i < n; i++) { float a = 6.28318*float(i)/uN + .15*sin(uTime*.06 + float(i)*2.); m[i] = (1. + .12*sin(uTime*.05 + float(i)))*vec2(cos(a), sin(a)); }
-        float len = 0.; int near = 0;
-        for (int k = 0; k < 380; k++) {
-          vec2 a = -.5*p - uDrag*v; float best = 9.;
-          for (int i = 0; i < n; i++) { vec2 d = m[i] - p; float r = dot(d,d) + .045; a += d/(r*sqrt(r)); if (r < best) { best = r; near = i; } }
-          v += a*.045; p += v*.045; len += length(v)*.045;
-          float e = .5*dot(v,v) + 4.714 - inversesqrt(best); // энергия над дном ямы: пойман — остаток пути известен заранее
-          if (e < 1.2) { len += 1.8*sqrt(max(e, 0.))/uDrag; break; }
+        vec2 p = rot(uTurn + uTime*.012)*UV*(3.9 - 1.6*smoothstep(0., 45., uTime)) + .35*vec2(sin(uTime*.05), cos(uTime*.04)), v = vec2(0); n = int(uN);
+        for (int i = 0; i < n; i++) { float a = 6.28318*float(i)/uN + .15*sin(float(i)*2.); m[i] = (1. + .12*sin(float(i)))*vec2(cos(a), sin(a)); }
+        float lock = well(vec2(0)); // ниже этой энергии через перевал к соседнему магниту уже не перебраться
+        for (int i = 0; i < n; i++) lock = min(lock, well(.5*(m[i] + m[(i + 1) % n])));
+        lock -= .15;
+        float len = 0., pace = 0., was = 0., e = 0.; int near = 0;
+        for (int k = 0; k < 760; k++) {
+          vec2 a = -.5*p - uDrag*v; float best = 1e9; e = .25*dot(p,p);
+          for (int i = 0; i < n; i++) { vec2 d = m[i] - p; float r = dot(d,d) + .045, q = inversesqrt(r); a += d*q/r; e -= q; if (r < best) { best = r; near = i; } }
+          if (k == 0) v = -.0225*a; // скорость живёт на полшага раньше места: так энергия не дрожит от шага к шагу
+          vec2 u = v + .0225*a; e += .5*dot(u,u);
+          if (e < lock) { if (k > 0) { len -= pace*(lock - e)/max(was - e, 1e-5); e = lock; } break; } // точный миг поимки, а не ближайший шаг: иначе видны кольца
+          was = e; v += a*.045; p += v*.045; pace = length(v)*.045; len += pace;
         }
-        float k = exp(-len*.055), w = float(near)/uN;
-        outColor = vec4(-len*.05, uPhase + w*.85 + .02*len, .05 + .75*k*k, .07*exp(-len*.4) + .05*pow(k, 3.));
-      }`,
-    facts: (p) => [`магнитов: ${p.uN}`, 'цвет — у какого магнита маятник остановится, яркость — как быстро'],
+        len += 1.8*sqrt(max(e - well(m[near]), 0.))/uDrag; // пойман — остаток пути известен заранее
+        float k = exp(-len*.055);
+        outColor = vec4(-len*.05, float(near)/uN, .05 + .75*k*k, .07*exp(-len*.4) + .05*pow(k, 3.));
+      }`],
+    // Красим до увеличения: смешивать можно готовые цвета, но не номера магнитов. В прозрачности — сколько соседей у другого магнита
+    lit: [FRAG + `uniform sampler2D uG; uniform float uRelief;
+      vec4 G(ivec2 p){ return texelFetch(uG, clamp(p, ivec2(0), ivec2(uRes) - 1), 0); }
+      void main(){
+        ivec2 p = ivec2(gl_FragCoord.xy); vec4 g = G(p), a = G(p + ivec2(1,0)), b = G(p - ivec2(1,0)), c = G(p + ivec2(0,1)), d = G(p - ivec2(0,1));
+        vec4 same = step(abs(vec4(a.y, b.y, c.y, d.y) - g.y), vec4(.01)), h = mix(vec4(g.x), vec4(a.x, b.x, c.x, d.x), same);
+        vec2 s = vec2(h.x - h.y, h.z - h.w)*.5*uRes.y*uRelief; s /= 1. + .4*length(s);
+        vec3 N = normalize(vec3(-s, 1.)), L = normalize(vec3(cos(uTime*.13 + 2.2), sin(uTime*.13 + 2.2), .85)), glow = bright(uPhase + g.y);
+        vec3 col = mix(palette(uPhase + g.y), glow, .4)*g.z*(.15 + .85*max(dot(N, L), 0.)) + glow*g.w;
+        col += vec3(1., .95, .88)*pow(max(dot(N, normalize(L + vec3(0,0,1))), 0.), 40.)*min(max(col.r, max(col.g, col.b))*.5, .2);
+        outColor = vec4(min(max(col, 0.), 6.), 1. - dot(same, vec4(.25)));
+      }`],
+    // Где магниты чередуются почти в каждой точке, берём средний цвет: отдельные точки там только рябят
+    grow: [FRAG + BICUBIC + `uniform sampler2D uTex; void main(){
+        vec2 q = gl_FragCoord.xy/uRes, t = 1./vec2(textureSize(uTex, 0)); vec4 a = texture(uTex, q), b = bicubic(uTex, q), sum = vec4(0); float all = 0.;
+        for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { vec2 o = vec2(x, y); float w = exp(-.3*dot(o,o)); sum += w*texture(uTex, q + o*t); all += w; }
+        sum /= all; vec3 c = mix(max(a + (a - b)*.5, 0.).rgb, b.rgb, smoothstep(0., .1, sum.a)); // на границе резкость дала бы лесенку
+        outColor = vec4(mix(c, sum.rgb, smoothstep(.2, .45, sum.a)), 1.);
+      }`],
+  }, (ctx, s) => {
+    const p = s.link({ uN: 3 + Math.floor(s.rand() * 3), uDrag: 0.17 + s.rand() * 0.06, uTurn: s.rand() * 6.28 });
+    const raw = ctx.sized(0.52), small = ctx.sized(0.52);
+    return {
+      draw(out) {
+        ctx.run('field', raw, p);
+        ctx.run('lit', small, { uRelief: 0.02 }, { uG: raw });
+        ctx.run('grow', out.color, {}, { uTex: small });
+      },
+      facts: () => [`магнитов: ${p.uN}`, 'цвет — у какого магнита маятник остановится, яркость — как быстро'],
+    };
   });
 
   // --- Двойной маятник: у каждой точки свои начальные углы, и все качаются разом -----------
@@ -241,15 +282,15 @@
 
   // --- Звезда -------------------------------------------------------------------------------------
   plate({
-    id: 'star', name: 'Поверхность звезды', group: 'physics', duration: 45, part: 0.85,
+    id: 'star', name: 'Поверхность звезды', group: 'physics', duration: 45, part: 0.85, turns: true,
     params: (s) => ({ uSide: s.rand() < 0.5 ? -1 : 1, uBig: 0.33 + s.rand() * 0.25 }),
-    body: `uniform float uSide, uBig;
+    body: `uniform float uSide, uBig, uLag; uniform vec2 uGaze;
       float n3(vec3 p, int o){ float s = 0., a = .5; for (int i = 0; i < o; i++) { s += a*noise(p); p = p.yzx*2.07 + 7.3; a *= .5; } return s; }
       void main(){
         float R = uBig + .06*sin(uTime*.05); vec2 p = UV - vec2(uSide*(uBig - .3)*.8, -(uBig - .3)*.5); float r = length(p)/R; vec3 c = vec3(0); float t = uTime*.06;
         vec3 hot = bright(uPhase + .55), warm_ = palette(uPhase + .4) + .05;
         if (r < 1.) {
-          vec3 n = vec3(p/R, sqrt(1. - r*r)); float mu = n.z; n.xz = rot(uTime*.02)*n.xz; vec3 q = n*3. + uSeed.xyx;
+          vec3 n = vec3(p/R, sqrt(1. - r*r)); float mu = n.z; n.yz = rot(uGaze.y)*n.yz; n.xz = rot((uTime - uLag)*.02 + uGaze.x)*n.xz; vec3 q = n*3. + uSeed.xyx;
           vec3 w = vec3(noise(q + t), noise(q + 9. - t), noise(q + 21.)); float g = n3(q*1.3 + w*1.4 + t*.4, 5), cell = abs(noise(n*26. + w*3. + vec3(0,0,uTime*.12))) + .5*abs(noise(n*54. + w*4. + vec3(uTime*.16)));
           float spot = smoothstep(.54 - uSpots, .69 - uSpots, noise(n*2.6 + uSeed.yxx + 3.) - .25*abs(n.y) + .12*g), fil = pow(max(1. - abs(g)*3.4, 0.), 4.);
           c = mix(warm_*.5, hot, clamp(.5 + 1.1*g + .3*cell, 0., 1.))*(.45 + 1.05*pow(mu, .55)); c *= .8 + .75*cell; c *= 1. - .88*spot; c += hot*fil*(.7 + uBass)*(1. - spot)*mu + vec3(1.,.9,.75)*.12*mu;
@@ -264,19 +305,19 @@
 
   // --- Газовый гигант с кольцами ------------------------------------------------------------------
   plate({
-    id: 'giant', name: 'Планета с кольцами', group: 'physics', duration: 48, part: 0.85,
+    id: 'giant', name: 'Планета с кольцами', group: 'physics', duration: 48, part: 0.85, turns: true,
     params: (s) => ({ uTilt: (0.16 + s.rand() * 0.25) * (s.rand() < 0.5 ? -1 : 1), uRoll: (s.rand() - 0.5) * 0.9, uStorm: [s.rand() * 6.28, -0.2 - s.rand() * 0.25] }),
-    body: `uniform float uTilt, uRoll; uniform vec2 uStorm;` + STARS + `
+    body: `uniform float uTilt, uRoll; uniform vec2 uStorm;` + STARS + ORBIT + `
       float ringAt(float r){ float a = smoothstep(1.32, 1.36, r)*smoothstep(2.35, 2.3, r), n = .5 + .5*noise(vec3(r*17., uSeed)) + .5*noise(vec3(r*55., uSeed + 3.)) + .25*noise(vec3(r*160., uSeed + 5.));
         a *= clamp(n, 0., 1.)*(1. - .9*smoothstep(.03, .02, abs(r - 1.98))); return a; }
-      vec3 cloud(vec3 n){ float lat = n.y, lon = atan(n.z, n.x); vec3 q = n; q.xz = rot(uTime*(.05 + .02*sin(lat*14.)))*q.xz;
-        vec3 sv = vec3(cos(uStorm.y)*cos(uStorm.x), sin(uStorm.y), cos(uStorm.y)*sin(uStorm.x)); sv.xz = rot(-uTime*.05)*sv.xz; vec3 d = (n - sv)*vec3(1., 1.8, 1.); float s = length(d), eye = exp(-s*s*38.);
+      vec3 cloud(vec3 n){ float lat = n.y, lon = atan(n.z, n.x); vec3 q = n; q.xz = rot((uTime - uLag)*(.05 + .02*sin(lat*14.)))*q.xz;
+        vec3 sv = vec3(cos(uStorm.y)*cos(uStorm.x), sin(uStorm.y), cos(uStorm.y)*sin(uStorm.x)); sv.xz = rot((uLag - uTime)*.05)*sv.xz; vec3 d = (n - sv)*vec3(1., 1.8, 1.); float s = length(d), eye = exp(-s*s*38.);
         float w = noise(q*vec3(5., 14., 5.) + uSeed.xyx) + .5*noise(q*vec3(11., 32., 11.) + 5.) + .25*noise(q*vec3(24., 60., 24.) + 9.);
         float y = lat*uStripes + .55*w + 2.*eye*sin(s*26. - uTime*.5) + .3*sin(lat*23.); float b = noise(vec3(y, uSeed)) + .4*noise(vec3(y*2.7, uSeed + 4.));
         vec3 c = mix(palette(uPhase + .32 + .3*b), bright(uPhase + .55 + .2*b), .3 + .35*b + .2*w); return mix(c, bright(uPhase + .8), eye*.7)*(.75 + .5*b + .2*w); }
       void main(){
-        float a = uTime*.02, e = uTilt + .05*sin(uTime*.06); vec3 ro = vec3(0, sin(e), -cos(e))*(5.2 - .9*sin(uTime*.05)), f = -normalize(ro), r = vec3(1,0,0), u = cross(f, r);
-        vec2 uv = rot(uRoll)*(UV + vec2(.06*sin(uTime*.04), 0.)); vec3 rd = normalize(f*1.9 + r*uv.x + u*uv.y), L = normalize(vec3(.75*cos(a - .6), .32, .75*sin(a - .6) - .35));
+        float look = uTime - uLag, a = look*.02, e = uTilt + .05*sin(look*.06); vec3 ro = vec3(0, sin(e), -cos(e))*(5.2 - .9*sin(look*.05)), f = -normalize(ro), r = vec3(1,0,0), u = cross(f, r); orbit(ro, f, r, u);
+        vec2 uv = rot(uRoll)*(UV + vec2(.06*sin(look*.04), 0.)); vec3 rd = normalize(f*1.9 + r*uv.x + u*uv.y), L = normalize(vec3(.75*cos(a - .6), .32, .75*sin(a - .6) - .35));
         vec3 c = stars(rd, 80.) + stars(rd, 150.)*.5 + palette(uPhase + .1)*.02; float b = dot(ro, rd), h = b*b - dot(ro, ro) + 1., t = h > 0. ? -b - sqrt(h) : 1e3;
         if (h > 0.) { vec3 n = ro + rd*t; float dif = max(dot(n, L), 0.); float k = -n.y/L.y; vec3 s = n + L*k; if (k > 0.) dif *= 1. - .8*ringAt(length(s.xz));
           c = cloud(n)*(dif*.95 + .012) + bright(uPhase + .6)*pow(1. - max(dot(n, -rd), 0.), 4.)*(dif + .03)*.8; }

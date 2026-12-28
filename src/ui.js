@@ -9,6 +9,7 @@ window.createUI = function (app) {
   };
   const body = document.body, panel = $('panel'), toast = $('toast');
   const quiet = app.cfg.wallpaper;
+  const touch = matchMedia('(pointer: coarse)').matches, inApp = navigator.userAgent.includes('FractalApp'); // inApp — приложение для Android, метку ставит оно само
   let infoOn = !quiet && store.get('info', false);
   let favorites = store.get('favorites', []), onlyFavorites = false;
 
@@ -19,6 +20,8 @@ window.createUI = function (app) {
     toast.textContent = text; toast.classList.add('on');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('on'), 3200);
   }
+
+  const openScene = (x) => { if (app.open(x)) say('Готовлю сцену…'); };
 
   // ---------- Описание сцены ----------
   const ru = (x, digits = 0) => x.toLocaleString('ru', { maximumFractionDigits: digits });
@@ -52,12 +55,20 @@ window.createUI = function (app) {
     if (big) list.push(big);
     return list;
   }
+  // Быстрее движется и ярче светится под музыку любая сцена, это делает main.js. Здесь — читает ли она звук ещё и сама.
+  // Смотрим в код сцены, а не в список: список забывали бы обновлять. Свои слова об этом сцена пишет в INFO.music
+  const hears = (f) => !!INFO[f.id]?.music || !!f.programs && (/\.audio\.\w/.test(f.create)
+    || Object.values(f.programs).flat().some((src) => /\bu(Bass|Treble)\b/.test(src.replace(/uniform [^;]*;/g, ''))));
   function fillInfo() {
     const { f } = app.scene, info = INFO[f.id] || { text: '', facts: [] };
     $('info-name').textContent = f.name;
     $('info-group').textContent = app.GROUPS[f.group].name;
     $('info-text').textContent = info.text;
     $('info-rule').textContent = info.rule || '';
+    $('info-music').textContent = info.music ? `Под музыку: ${info.music}` : hears(f) ? 'Под музыку: сцена сама откликается на звук — меняются яркость или форма деталей, а движение ускоряется.'
+      : 'Под музыку: отклик только общий — движение ускоряется, свечение пульсирует.';
+    $('info-turn').hidden = !f.turns;
+    $('info-turn').textContent = f.fly ? (touch ? 'Камерой можно управлять: ведите пальцем, чтобы осмотреться, разводите и сводите два пальца, чтобы лететь вперёд и назад.' : 'Камерой можно управлять: тяните мышью, чтобы осмотреться, W A S D — лететь, E и Q — выше и ниже, Shift — быстрее, колесо — вперёд и назад, 1–9 — к органеллам, 0 — камера летит сама.') : 'Сцену можно повернуть: потяните её мышью или пальцем.';
     $('info-facts').replaceChildren(...info.facts.map((t) => el('li', t)));
     updateLive();
   }
@@ -88,6 +99,22 @@ window.createUI = function (app) {
     $('caption-note').textContent = s.sim ? app.GROUPS[s.f.group].name : `×${power(Math.pow(2, s.zoom))}`;
   }
 
+  // ---------- Показатели для отладки ----------
+  function updateStats() {
+    const on = app.cfg.stats && !quiet, box = $('stats');
+    box.hidden = !on;
+    if (!on || !app.scene) return;
+    const { scene: s, stats: t, canvas } = app, ms = (x) => x.toLocaleString('ru', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const text = [
+      app.paused ? 'Пауза' : t && `${ru(t.fps)} к/с`,
+      t && `кадр ${ms(t.frame)} мс, худший ${ms(t.worst)}`,
+      t && `процессор ${ms(t.cpu)} мс${t.gpu === null ? '' : `, видеокарта ${ms(t.gpu)}`}`, // время видеокарты сообщает не каждый браузер
+      `холст ${canvas.width}×${canvas.height}, расчёт ${ru(s.quality * 100)} %`,
+      `${s.f.id}, сид ${s.number}`,
+    ].filter(Boolean).join('\n');
+    if (box.textContent !== text) box.textContent = text;
+  }
+
   // ---------- Выдвижные списки: избранное и музыка ----------
   const sheets = { tune: [$('tune'), $('b-tune')], favorites: [$('favorites'), $('b-list')], music: [$('music'), $('b-music')] };
   function closeSheets() { for (const [sheet, button] of Object.values(sheets)) { sheet.hidden = true; button.setAttribute('aria-expanded', false); } app.configure({ hold: false }); }
@@ -100,7 +127,7 @@ window.createUI = function (app) {
   }
 
   // Та же сцена с другими настройками — отдельная запись
-  const sameAs = (x) => JSON.stringify([x.id, x.number, x.palette, Object.entries(x.knobs || {}).sort()]);
+  const sameAs = (x) => JSON.stringify([x.id, x.number, x.palette, x.view, Object.entries(x.knobs || {}).sort()]);
   function saveFavorite() {
     const item = { ...app.snapshot(), name: app.scene.f.name, image: app.thumbnail(256, 144), saved: Date.now() };
     const list = [item, ...favorites.filter((x) => sameAs(x) !== sameAs(item))];
@@ -117,7 +144,7 @@ window.createUI = function (app) {
       const card = el('div', '', 'card'), open = el('button', '', 'open'), img = el('img'), drop = el('button', '×', 'drop');
       img.src = x.image; img.alt = '';
       open.append(img, el('span', x.name), el('small', `сид ${x.number}${x.knobs ? ', свои настройки' : ''}`));
-      open.onclick = () => { closeSheets(); app.open(x); };
+      open.onclick = () => { closeSheets(); openScene(x); };
       drop.title = 'Удалить из избранного'; drop.setAttribute('aria-label', `Удалить из избранного: ${x.name}`);
       drop.onclick = () => {
         favorites = favorites.filter((y) => y !== x); store.set('favorites', favorites);
@@ -141,6 +168,7 @@ window.createUI = function (app) {
     catch (e) { say(e.name === 'NotAllowedError' ? 'Доступ к звуку не дан' : e.name === 'NotFoundError' ? 'Микрофон не найден' : e.message); }
     fillMusic();
   }
+  $('m-system').hidden = inApp || !navigator.mediaDevices?.getDisplayMedia; // телефоны не отдают звук других программ
   $('m-system').onclick = () => listen(app.audio.system);
   $('m-mic').onclick = () => listen(app.audio.microphone);
   $('m-file').onclick = () => $('m-input').click();
@@ -210,9 +238,9 @@ window.createUI = function (app) {
         const tile = el('button', '', 'tile'), frame = el('i'), img = el('img'), info = INFO[f.id] || {};
         img.loading = 'lazy'; img.alt = ''; img.src = `previews/${f.id}.webp`; img.onerror = () => img.remove(); // нет превью — останется пустая рамка
         frame.append(img); tile.append(frame, f.name);
-        tile.onclick = (e) => { if (app.paused) pause(); app.open({ id: f.id }); if (e.detail) tile.blur(); };
+        tile.onclick = (e) => { if (app.paused) pause(); openScene({ id: f.id }); if (e.detail) tile.blur(); };
         box.append(tile);
-        tiles.push({ f, tile, section, count, name: plain(`${f.name} ${app.GROUPS[g].name} ${f.id}${AUTOMATA.includes(f.id) ? ' клеточный автомат' : ''}`), text: plain(`${info.text || ''} ${info.rule || ''}`) });
+        tiles.push({ f, tile, section, count, name: plain(`${f.name} ${app.GROUPS[g].name} ${f.id}${AUTOMATA.includes(f.id) ? ' клеточный автомат' : ''}${hears(f) ? ' музыка' : ''}${f.fly ? ' летать управлять камерой' : f.turns ? ' крутить' : ''}`), text: plain(`${info.text || ''} ${info.rule || ''}`) });
       }
       section.append(head, box); $('scenes').append(section);
     }
@@ -237,7 +265,7 @@ window.createUI = function (app) {
   function setMenu(on) {
     if (on && !tiles.length) { buildMenu(); search(); }
     menuOn = on; body.classList.toggle('menu', on); $('menu').inert = !on; $('b-menu').setAttribute('aria-expanded', on);
-    if (on) { fillSetup(); markCurrent(true); find.focus({ preventScroll: true }); find.select(); } else if ($('menu').contains(document.activeElement)) document.activeElement.blur();
+    if (on) { fillSetup(); markCurrent(true); if (!touch) { find.focus({ preventScroll: true }); find.select(); } } else if ($('menu').contains(document.activeElement)) document.activeElement.blur();
     awake();
   }
   find.oninput = () => { search(); $('scenes').scrollTop = 0; };
@@ -254,10 +282,14 @@ window.createUI = function (app) {
   function fillSetup() {
     for (const b of document.querySelectorAll('.pick button')) b.setAttribute('aria-pressed', app.cfg[b.parentNode.dataset.key] === +b.dataset.value);
     $('stay').checked = app.cfg.stay;
+    $('stats-on').checked = app.cfg.stats;
+    $('auto').checked = app.cfg.auto;
     for (const box of $('groups').querySelectorAll('input')) box.checked = !app.cfg.groups || app.cfg.groups.includes(box.value);
   }
   for (const b of document.querySelectorAll('.pick button')) b.onclick = () => change({ [b.parentNode.dataset.key]: +b.dataset.value });
   $('stay').onchange = (e) => change({ stay: e.target.checked }, true);
+  $('auto').onchange = (e) => change({ auto: e.target.checked });
+  $('stats-on').onchange = (e) => { change({ stats: e.target.checked }); updateStats(); };
   for (const g in app.GROUPS) {
     const row = el('label'), box = Object.assign(el('input'), { type: 'checkbox', value: g });
     box.onchange = () => {
@@ -269,16 +301,34 @@ window.createUI = function (app) {
   }
   $('b-setup').onclick = () => { const open = $('setup').hidden; $('setup').hidden = !open; $('b-setup').setAttribute('aria-expanded', open); };
 
+  // ---------- Полёт: ряд кнопок «куда лететь» ----------
+  function fillStops() {
+    const stops = app.flying && !quiet ? app.scene.sim.stops : [];
+    $('stops').hidden = !stops.length;
+    $('stops').replaceChildren(...(stops.length ? ['Сама летит', ...stops] : []).map((name, k) => {
+      const b = el('button', name); b.title = `Клавиша ${k}`; b.onclick = (e) => { goTo(k - 1); if (e.detail) b.blur(); };
+      return b;
+    }));
+    markStop();
+  }
+  function markStop() { if (app.flying) [...$('stops').children].forEach((b, k) => b.setAttribute('aria-pressed', app.scene.sim.stop === k - 1)); }
+  function goTo(i) { app.goTo(i); markStop(); }
+  const FLY = { KeyW: [0, 0, 1], KeyS: [0, 0, -1], KeyA: [-1, 0, 0], KeyD: [1, 0, 0], KeyE: [0, 1, 0], KeyQ: [0, -1, 0] }, down = new Set();
+  let fast = false;
+  function drive() { app.drive([0, 1, 2].map((i) => [...down].reduce((sum, k) => sum + FLY[k][i], 0)), fast); }
+  function stopFlying() { if (down.size) { down.clear(); drive(); } }
+
   // ---------- Кнопки и клавиши ----------
-  function fullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); }
-  function pause() { app.togglePause(); $('b-pause').textContent = app.paused ? 'Продолжить' : 'Пауза'; }
+  $('b-full').hidden = inApp; // приложение и так во весь экран
+  function fullscreen() { if (inApp) return; if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); }
+  function pause() { app.togglePause(); $('b-pause').textContent = app.paused ? 'Продолжить' : 'Пауза'; updateStats(); }
   function next() { if (app.paused) pause(); app.next(); }
   function lock() { // сцена не сменится сама, вручную — можно
     app.configure({ lock: !app.cfg.lock }); $('b-lock').setAttribute('aria-pressed', app.cfg.lock);
     say(app.cfg.lock ? 'Сцена не сменится сама' : 'Сцены снова сменяются');
   }
   function setClean(on) { // спрятать всё, кроме сцены
-    if (on) { closeSheets(); if (menuOn) setMenu(false); say('Вернуть кнопки: щелчок или клавиша H'); }
+    if (on) { closeSheets(); if (menuOn) setMenu(false); say(touch ? 'Вернуть кнопки: коснитесь экрана' : 'Вернуть кнопки: щелчок или клавиша H'); }
     body.classList.toggle('clean', on);
     if (!on) { toast.classList.remove('on'); awake(); showCaption(); }
   }
@@ -288,24 +338,72 @@ window.createUI = function (app) {
   };
   for (const id in actions) $(id).onclick = (e) => { actions[id](); if (e.detail) e.currentTarget.blur(); }; // чтобы пробел не нажимал кнопку повторно
 
-  let idle = 0;
+  let idle = 0; // после касания «наведение» остаётся на кнопке, поэтому на телефоне его не учитываем
   function awake() {
     body.classList.remove('idle'); clearTimeout(idle);
-    idle = setTimeout(() => { if (!menuOn && Object.values(sheets).every(([sheet]) => sheet.hidden) && !$('bar').matches(':hover, :focus-within') && !$('b-menu').matches(':hover, :focus-visible')) body.classList.add('idle'); }, 2800);
+    idle = setTimeout(() => { if (!menuOn && Object.values(sheets).every(([sheet]) => sheet.hidden) && !$('bar').matches(touch ? ':focus-within' : ':hover, :focus-within') && !$('b-menu').matches(touch ? ':focus-visible' : ':hover, :focus-visible')) body.classList.add('idle'); }, 2800);
   }
   body.classList.add('idle');
   if (!quiet) {
-    addEventListener('mousemove', () => { awake(); if (!infoOn) showCaption(); });
+    addEventListener('mousemove', () => { if (!app.scene) return; awake(); if (!infoOn) showCaption(); });
     addEventListener('focusin', awake);
-    app.canvas.addEventListener('click', () => { if (body.classList.contains('clean')) { setClean(false); return; } closeSheets(); if (menuOn) setMenu(false); });
-    app.canvas.addEventListener('dblclick', fullscreen);
+    app.canvas.addEventListener('click', () => { if (dragged) return; if (body.classList.contains('clean')) { setClean(false); return; } closeSheets(); if (menuOn) setMenu(false); });
+    app.canvas.addEventListener('dblclick', () => { if (!dragged) fullscreen(); });
+    // Поворот сцены: потянуть мышью или пальцем. Короткое движение остаётся щелчком
+    let drag = null, dragged = false;
+    app.canvas.addEventListener('wheel', (e) => { if (!app.flying || e.ctrlKey) return; e.preventDefault(); app.thrust(-Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 100) * 0.9); }, { passive: false });
+    // Два пальца: развести — лететь вперёд, свести — назад
+    const fingers = new Map(), spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+    app.canvas.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') fingers.set(e.pointerId, [e.clientX, e.clientY]); });
+    app.canvas.addEventListener('pointermove', (e) => {
+      if (!fingers.has(e.pointerId)) return;
+      const pinch = app.flying && fingers.size === 2, was = pinch && spread();
+      fingers.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pinch) { app.thrust((spread() - was) / Math.min(innerWidth, innerHeight) * 12); dragged = true; }
+    });
+    for (const type of ['pointerup', 'pointercancel']) addEventListener(type, (e) => fingers.delete(e.pointerId));
+    app.canvas.addEventListener('pointerdown', (e) => {
+      if (!e.isPrimary || e.button) return;
+      dragged = false; drag = app.turnable ? { id: e.pointerId, x: e.clientX, y: e.clientY, trail: [] } : null;
+      if (drag) { app.canvas.setPointerCapture(drag.id); app.grab(); } // захват сразу: отпустить могут уже над кнопкой
+    });
+    app.canvas.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (app.flying && fingers.size > 1) { drag.x = e.clientX; drag.y = e.clientY; return; } // щипок не поворачивает
+      if (!dragged) {
+        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < (e.pointerType === 'mouse' ? 4 : 10)) return;
+        dragged = true; body.classList.add('turning');
+      }
+      const k = Math.PI / Math.min(innerWidth, innerHeight), dx = (e.clientX - drag.x) * k, dy = (drag.y - e.clientY) * k; // короткая сторона экрана — пол-оборота
+      drag.x = e.clientX; drag.y = e.clientY; drag.trail.push([performance.now(), dx, dy]);
+      app.rotate(dx, dy);
+    });
+    const drop = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const last = drag.trail.filter(([t]) => performance.now() - t < 80), sum = (i) => Math.max(-4, Math.min(4, last.reduce((a, m) => a + m[i], 0) / 0.08)); // задержали перед отпусканием — инерции нет
+      app.release(dragged ? sum(1) : 0, dragged ? sum(2) : 0);
+      drag = null; body.classList.remove('turning');
+    };
+    app.canvas.addEventListener('pointerup', drop);
+    app.canvas.addEventListener('pointercancel', drop);
     const keys = {
       Space: next, ArrowRight: next, KeyI: actions['b-info'], KeyS: saveFavorite, KeyL: actions['b-list'], KeyM: actions['b-music'], KeyG: actions['b-tune'], KeyP: pause, KeyK: lock, KeyF: fullscreen, KeyH: () => setClean(!body.classList.contains('clean')),
       KeyC: () => app.nextPalette(), ArrowUp: () => app.faster(1.25), ArrowDown: () => app.faster(0.8), Escape: () => { closeSheets(); if (menuOn) setMenu(false); }, Slash: () => setMenu(!menuOn),
     };
     const opens = ['KeyI', 'KeyL', 'KeyM', 'KeyG', 'Slash', 'Escape']; // этим клавишам нужен интерфейс
+    // W A S D важнее обычных клавиш, но только в сценах, где камерой управляют
     addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.altKey || e.metaKey || !keys[e.code]) return;
+      if (!app.flying || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.('input:not([type="range"]), select')) return;
+      if (e.key === 'Shift' && !fast) { fast = true; drive(); }
+      const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+      if (digit && +digit[1] <= app.scene.sim.stops.length) goTo(+digit[1] - 1);
+      else if (FLY[e.code]) { if (!down.has(e.code)) { down.add(e.code); drive(); markStop(); } } else return;
+      e.preventDefault(); e.stopImmediatePropagation();
+    });
+    addEventListener('keyup', (e) => { if (e.key === 'Shift') { fast = false; if (app.flying) drive(); } if (down.delete(e.code)) drive(); });
+    addEventListener('blur', () => { fast = false; stopFlying(); });
+    addEventListener('keydown', (e) => {
+      if (!app.scene || e.ctrlKey || e.altKey || e.metaKey || !keys[e.code]) return;
       if ((e.target === find || e.target === seed || e.target.closest('select')) && e.code !== 'Escape') return; // здесь клавиши печатают
       if (e.target.type === 'range' && e.code.startsWith('Arrow')) return; // стрелки двигают ползунок
       if (e.code === 'Space' && e.target.closest('button, input')) return; // пробел на кнопке нажимает её
@@ -316,10 +414,10 @@ window.createUI = function (app) {
 
   let lastTick = 0;
   return {
-    sceneChanged() { updateCaption(); if (menuOn) markCurrent(); if (!$('tune').hidden) fillTune(); showCaption(); if (infoOn) { if (!panel.classList.contains('on')) setInfo(true); else fillInfo(); } },
+    sceneChanged() { body.classList.toggle('turnable', app.turnable); stopFlying(); fillStops(); updateCaption(); if (menuOn) markCurrent(); if (!$('tune').hidden) fillTune(); showCaption(); if (infoOn) { if (!panel.classList.contains('on')) setInfo(true); else fillInfo(); } },
     tick(now) {
       if (now - lastTick < 200) return;
-      lastTick = now; updateCaption();
+      lastTick = now; updateCaption(); updateStats(); markStop();
       if (infoOn) updateLive();
       if (!$('tune').hidden) updateTune();
     },

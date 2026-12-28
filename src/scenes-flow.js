@@ -22,13 +22,13 @@ void main(){
   // Общий движок: шаг состояния -> точки в накопитель -> тональная обработка
   function particles(def) {
     SCENES.push({
-      id: def.id, name: def.name, group: def.group || 'flow', duration: def.duration || 45,
+      id: def.id, name: def.name, group: def.group || 'flow', duration: def.duration || 45, turns: def.turns,
       programs: {
         update: [UPDATE + (def.lib || '') + def.update], points: [DOT, POINTS(def.place)],
         fade: [FADE], tone: [TONE],
       },
       create(ctx, s) {
-        const [n, m] = def.count || [640, 512];
+        const [n, rows] = def.count || [640, 512], m = ctx.many(rows);
         let a = ctx.target(n, m, { full: true }), b = ctx.target(n, m, { full: true });
         const k = Math.min(1, 1440 / ctx.h);
         const acc = ctx.target(Math.round(ctx.w * k), Math.round(ctx.h * k), { mips: true });
@@ -36,13 +36,14 @@ void main(){
         ctx.clear(a, [0, 0, 0, 0]); ctx.clear(acc, [0, 0, 0, 0]);
         let frame = 0;
         const advance = (t) => {
-          if (def.tick) { def.tick(extra, t); s.link(extra); }
+          if (def.tick) { def.tick(extra, t, ctx.audio, s); s.link(extra); }
           ctx.run('update', b, { uFrame: ++frame, uSeed: s.seed, uAspect: ctx.w / ctx.h, ...extra }, { uState: a }, { time: t });
           [a, b] = [b, a];
         };
         return {
           warm: [def.warmup || 20, () => advance(0)],
-          facts: () => [`${(n * m * (def.repeat || 1)).toLocaleString('ru')} точек за шаг`],
+          still: true, // точки летят и на паузе: иначе при повороте нечем нарисовать новый вид
+          facts: () => [`${(n * m * (def.repeat || 1)).toLocaleString('ru')} точек за шаг`, ...(def.facts ? def.facts(extra) : [])],
           step(t) {
             ctx.run('fade', acc, {}, {}, { blend: 'fade', keep: def.keep });
             for (let i = 0; i < (def.repeat || 1); i++) {
@@ -111,7 +112,7 @@ void main(){
   // --- Аттракторы-течения в 3D -----------------------------------------------
   const flow3 = (id, name, o) => particles({
     // lines: мало точек, но частые мелкие шаги — видны отдельные нити траекторий
-    id, name, gamma: 1.3, warmup: 900,
+    id, name, gamma: 1.3, warmup: 900, turns: true,
     ...(o.lines ? { keep: 0.985, repeat: 8, gain: 1.5, bright: 1.9, count: [128, 64] }
       : { keep: 0.955, gain: 0.5, bright: 1.35, count: [512, 400] }),
     update: `
@@ -124,9 +125,9 @@ void main(){
         for (int i = 0; i < ${o.lines ? '(uTime == 0. ? 2 : 1)' : '2'}; i++) { vec3 k = f(p); p += h*f(p + .5*h*k); }
         outColor = vec4(p, length(f(p)));
       }`,
-    place: `void place(vec4 s, out vec2 p, out vec3 c){
+    place: `uniform vec2 uGaze; uniform float uLag; void place(vec4 s, out vec2 p, out vec3 c){
       vec3 q = (s.xyz - vec3(${o.center}))*${o.scale}; ${o.up ? 'q = q.xzy;' : ''}
-      q.xz = rot(uTime*.16)*q.xz; q.yz = rot(.35*sin(uTime*.07) + ${o.tilt || '0.'})*q.yz;
+      q.xz = rot((uTime - uLag)*.16 + uGaze.x)*q.xz; q.yz = rot(.35*sin((uTime - uLag)*.07) + uGaze.y + ${o.tilt || '0.'})*q.yz;
       p = q.xy/(1.25 + q.z)*1.25; if (q.z < -.95) p = vec2(9);
       c = bright(uPhase + s.w*${o.tint} + uTime*.005)*(.55 + .45*smoothstep(.6, -.6, q.z));
     }`,

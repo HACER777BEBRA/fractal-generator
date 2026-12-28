@@ -1,5 +1,6 @@
 // Показ: выбор сцен, подготовка следующей, цикл кадров, сборка картинки.
-(function () {
+// Ошибку ловим сами: у страницы с диска браузер в событии error скрывает её текст
+try { (function () {
   'use strict';
 
   // ---------- Настройки (можно задать в адресе: index.html?fps=30&scale=0.7) ----------
@@ -8,9 +9,14 @@
     const v = parseFloat(params.get(k));
     return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def;
   };
+  const touch = matchMedia('(pointer: coarse)').matches;
   const cfg = {
     fps: num('fps', 0, 5, 240),            // 0 = частота монитора
-    scale: num('scale', 1, 0.25, 1),       // доля от полного разрешения
+    scale: num('scale', touch ? 0.5 : 1, 0.25, 1), // доля от полного разрешения; у телефона точки мельче, а видеокарта слабее
+    points: num('points', 1, 0.25, 4),     // во сколько раз больше точек в потоках частиц
+    detail: num('detail', 1, 0.5, 2),      // качество шейдеров: шаги луча, повторения формулы, размер тяжёлого расчёта
+    glow: num('glow', 1, 0, 3),            // сила свечения; 0 — не считать совсем
+    auto: params.get('auto') !== '0',      // снижать чёткость, когда видеокарта не успевает
     speed: num('speed', 1, 0.2, 5),        // скорость приближения
     only: params.get('only') || params.get('fractal'), // показывать только эту сцену
     groups: params.get('show') ? params.get('show').split(',') : null, // какие группы показывать
@@ -18,11 +24,14 @@
     stay: false,                           // повторять текущую сцену с новыми числами
     lock: false,                           // кнопка «Не менять»: сцена идёт, пока её не сменят вручную
     hold: false,                           // не уходить со сцены, пока открыты «Параметры»
+    stats: false,                          // показатели для отладки в углу экрана
   };
   try { // выбранное в меню; то, что задано в адресе, важнее
     const saved = JSON.parse(localStorage.getItem('settings')) || {};
-    for (const k of ['fps', 'scale', 'speed']) if (!params.has(k) && Number.isFinite(saved[k])) cfg[k] = saved[k];
+    for (const k of ['fps', 'scale', 'points', 'detail', 'glow', 'speed']) if (!params.has(k) && Number.isFinite(saved[k])) cfg[k] = saved[k];
     if (!cfg.groups && Array.isArray(saved.groups)) cfg.groups = saved.groups;
+    cfg.stats = saved.stats === true;
+    if (!params.has('auto')) cfg.auto = saved.auto !== false;
   } catch { /* память браузера недоступна */ }
 
   // Палитры: по 6 цветов, замкнуты в кольцо
@@ -49,6 +58,7 @@
     micro: { name: 'Микромир', weight: 2 },
     city: { name: 'Архитектура', weight: 2 },
     noise: { name: 'Случайный шум', weight: 1 },
+    dream: { name: 'Сны нейросети', weight: 1 },
     flow: { name: 'Поток частиц', weight: 2 },
     life: { name: 'Самоорганизация', weight: 3 },
     wave: { name: 'Волны и свет', weight: 1 },
@@ -60,14 +70,27 @@
   const MIX_TIME = 2.4, QUICK = 0.7; // длительность перехода между сценами и при смене параметров, с
 
   const canvas = document.getElementById('view');
+  REPORT.stage('подключение к видеокарте');
   const E = createEngine(canvas);
   if (!E) {
-    document.getElementById('error').textContent =
-      'Нужна видеокарта с WebGL 2. Проверьте, что в браузере включено аппаратное ускорение.';
+    REPORT.show('Нужна видеокарта с WebGL 2. Проверьте, что в браузере включено аппаратное ускорение.');
     return;
   }
-  canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
-  canvas.addEventListener('webglcontextrestored', () => location.reload());
+  // Видеокарта сбрасывается, когда кадр слишком тяжёлый. Начинаем заново без этой сцены и с меньшей чёткостью
+  let crashes = { count: 0, ids: [] }, lost = false;
+  try { crashes = JSON.parse(sessionStorage.getItem('crashes')) || crashes; } catch { /* память браузера недоступна */ }
+  if (crashes.count) Object.assign(cfg, { auto: true, points: Math.min(1, cfg.points), detail: Math.min(1, cfg.detail) }); // до закрытия вкладки; сохранённый выбор не трогаем
+  const broken = new Set(crashes.ids); // сцены, которые эта видеокарта не смогла показать
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault(); lost = true;
+    const id = (scene || first || {}).f?.id;
+    crashes.count++; if (id && !crashes.ids.includes(id)) crashes.ids.push(id);
+    try { sessionStorage.setItem('crashes', JSON.stringify(crashes)); } catch { /* память браузера недоступна */ }
+    if (crashes.count > 3) REPORT.show('Видеокарта не справляется и сбрасывается', `Сцены: ${crashes.ids.join(', ')}`);
+    else setTimeout(() => location.reload(), 4000); // событие о восстановлении приходит не всегда
+  });
+  canvas.addEventListener('webglcontextrestored', () => { if (!REPORT.shown) location.reload(); });
+  REPORT.stage('сборка основных шейдеров');
   const zoom = createZoom(E);
   const audio = createAudio();
   const [down, up, mix, final] = ['DOWN', 'UP', 'MIX', 'FINAL'].map((k) => E.finish(E.program(SHADERS[k])));
@@ -89,11 +112,30 @@
     E.clear(buffers.old);
     mixing = Math.min(mixing, 0);
   }
+  // Сетки сцены рассчитаны на пропорции окна, при которых она создана. Когда окно меняется (например, полный экран),
+  // сцена идёт дальше в своих пропорциях, а края, которые не помещаются, обрезаются. Здесь — видимая доля по ширине и высоте
+  function crop(s) {
+    if (!s.sim) return [1, 1];
+    const k = buffers.w / buffers.h / s.aspect;
+    return [Math.min(1, k), Math.min(1, 1 / k)];
+  }
+  function sizeOf(fw, fh, part, max, k) {
+    const fine = Math.sqrt(cfg.detail); // корень: число точек растёт вместе с качеством, а не как его квадрат
+    part = Math.min(1, part * fine); max *= fine;
+    const cut = Math.min(1, max / Math.round(fh * part)) * k; // max — предел высоты: дальше чётче не станет, только тяжелее
+    return [Math.max(1, Math.round(fw * part * cut)), Math.max(1, Math.round(fh * part * cut))];
+  }
   // Буферы самой сцены. Фрактал меняет только число посчитанных точек, остальные — разрешение
   const inner = () => (buffers.g ? [buffers.g, ...buffers.color] : []);
   function ensureInner() {
-    const k = scene.sim ? scene.quality : 1;
-    const w = Math.round(buffers.w * k), h = Math.round(buffers.h * k);
+    let fw = buffers.w, fh = buffers.h, k = 1;
+    if (scene.sim) {
+      fh = Math.max(fh, fw / scene.aspect); fw = fh * scene.aspect; // закрывает всё окно, лишнее срежет crop()
+      // Сцена с ctx.sized() считает основное там: уменьшаем этот расчёт, а готовый кадр оставляем полным
+      if (scene.sized.length) for (const { t, part, max } of scene.sized) E.resize(t, ...sizeOf(fw, fh, part, max, scene.quality));
+      else k = scene.quality;
+    }
+    const w = Math.round(fw * k), h = Math.round(fh * k);
     if (buffers.g && buffers.g.w === w && buffers.g.h === h) return;
     inner().forEach(E.free);
     buffers.g = E.target(w, h, { full: true });
@@ -109,12 +151,12 @@
     const s = scene, BUDGET = 0.78 * 1000 / Math.min(60, cfg.fps || 60); // мс видеокарты на кадр
     let ms = null;
     if (E.timer) {
-      for (let v; (v = E.timer.read()) !== null;) ms = v;
+      for (let v; (v = E.timer.read()) !== null;) { ms = v; meter.draw.push(v); }
     } else if (raw < 250) { // точного времени нет, судим по частоте кадров
       const plan = 1000 / Math.min(60, cfg.fps || 60);
       ms = raw > plan * 1.4 ? BUDGET * raw / plan : BUDGET * (s.lowered ? 0.85 : 0.6);
     }
-    if (ms === null) return;
+    if (ms === null || !cfg.auto) return;
     if (s.sampled !== s.quality) { s.sampled = s.quality; spent = samples = 0; s.skip = 6; } // ответы ещё про старое
     if (s.skip > 0) { s.skip--; return; }
     spent += ms;
@@ -150,6 +192,7 @@
       density: 0.2 + rand() * 0.12, quality: 1,
       spin: (rand() < 0.5 ? -1 : 1) * (0.008 + rand() * 0.01),
       goal: saved.goal || null, turn: 0, tempo: 1,
+      view: [...(saved.view || [0, 0])], glide: [0, 0], blur: 1, calm: 1, lag: 0, // поворот мышью, его инерция, ускоренное затухание следа; ход автоповорота (0 — стоит) и насколько он отстал от s.age
       // Параметры: pinned — выбранное человеком, values — какие числа сейчас, names — имена вариантов
       asked: saved.number !== undefined, pinned: { ...saved.knobs }, values: {}, names: {},
     };
@@ -167,6 +210,7 @@
     if (saved.palette !== undefined) s.paletteIndex = saved.palette;
     s.palette = PALETTES[s.paletteIndex];
     s.zoom = saved.zoom || 0;
+    s.saved = saved;
     s.task = build(s);
     return s;
   }
@@ -178,18 +222,26 @@
   function makeSim(s) {
     ensureBuffers();
     const { w, h } = buffers, own = (t) => { s.owned.push(t); return t; };
-    s.owned = []; s.aspect = w / h;
+    s.owned = []; s.sized = []; s.aspect = w / h;
     return s.f.create({
       w, h, clear: E.clear, mips: E.mips, write: E.write, audio,
       target: (tw, th, o) => own(E.target(tw, th, o)),
+      // Буфер тяжёлого расчёта: part — доля от окна. Его размер меняют чёткость и окно, см. ensureInner()
+      sized(part, { max = Infinity, ...o } = {}) {
+        const t = own(E.target(...sizeOf(w, h, part, max, 1), o));
+        s.sized.push({ t, part, max });
+        return t;
+      },
       data: (tw, th, a) => own(E.data(tw, th, a)),
+      // Сколько строк частиц взять с учётом «Количества точек» из меню
+      many(rows) { s.counted = true; return Math.max(1, Math.round(rows * cfg.points)); },
       // Один проход: программа, куда рисуем, числа, текстуры
       run(name, dst, uniforms, textures, o = {}) {
         for (const { key } of s.f.knobs) if (uniforms && typeof uniforms[key] === 'number' && !(key in s.pinned)) s.values[key] = uniforms[key];
-        if (o.keep !== undefined) o = { ...o, keep: s.knob('keep', o.keep) };
+        if (o.keep !== undefined) o = { ...o, keep: s.knob('keep', o.keep) * s.blur };
         E.run(E.program(...s.f.programs[name]), dst, {
           uTime: o.time === undefined ? s.age : o.time, uPhase: s.phase, uPal: { vec3: s.palette },
-          uBass: audio.bass, uTreble: audio.treble, ...s.fill, ...uniforms, ...s.pinned,
+          uFine: cfg.detail, uBass: audio.bass, uTreble: audio.treble, uGaze: s.view, uLag: s.lag, ...s.fill, ...uniforms, ...s.pinned,
         }, textures, o);
       },
     }, s);
@@ -203,7 +255,8 @@
     s.sim = makeSim(s);
     if (s.sim.warm) {
       const [n, step] = s.sim.warm, chunk = Math.ceil(n / 70);
-      for (let i = 0; i < n; i++) { step(i); if (i % chunk === chunk - 1) yield; }
+      let began = performance.now(); // тяжёлый разгон делим и по времени: иначе дёргается сцена, которая идёт сейчас
+      for (let i = 0; i < n; i++) { step(i); if (i % chunk === chunk - 1 || performance.now() - began > 4) { yield; began = performance.now(); } }
     }
   }
   function complete(s) {
@@ -252,11 +305,14 @@
       const fav = favoriteBag(), f = CATALOG.find((x) => x.id === fav.id);
       if (f) return newScene(f, fav);
     }
-    return newScene(only || bags[nextGroup()]());
+    if (only) return newScene(only);
+    let f = bags[nextGroup()]();
+    for (let i = 0; i < 40 && broken.has(f.id); i++) f = bags[nextGroup()]();
+    return newScene(f);
   }
 
   // ---------- Смена сцен ----------
-  let scene = null, upcoming = null, frame = 0, time = 0, paused = false;
+  let scene = null, first = null, upcoming = null, frame = 0, time = 0, paused = false;
   let mixing = 0;          // сколько ещё длится переход, с
   let mixTime = MIX_TIME;
   let oldRate = 0, oldScale = 1; // прошлый кадр продолжает приближаться с той же скоростью
@@ -276,11 +332,13 @@
     if (!draft) return;
     const until = performance.now() + 8;
     for (let i = 0; i < 4 && draft.task && performance.now() < until; i++) if (draft.task.next().done) draft.task = null;
-    if (!draft.task) { const s = draft; draft = null; show(s, QUICK); }
+    if (!draft.task) { const s = draft; draft = null; s.view = scene.view; show(s, QUICK); }
   }
 
   function show(s, mixLength = MIX_TIME) {
     dispose(draft); draft = null; draftAt = 0;
+    if (opening !== s) dispose(opening);
+    opening = null;
     if (s.task) complete(s);
     if (s.failed && !only && !favoriteBag && !s.asked) { // не нашлось, куда приближаться
       dispose(s); s = newScene(FRACTALS[0]); complete(s);
@@ -289,8 +347,8 @@
     [buffers.comp, buffers.old] = [buffers.old, buffers.comp];
     oldRate = scene ? Math.max(scene.velocity, 0.015) : 0; oldScale = 1;
     dispose(scene);
-    scene = s; scene.prev = null;
-    s.quality = quality[s.f.group] || 1;
+    scene = s; scene.prev = null; seen = [...s.view];
+    s.quality = !cfg.auto ? 1 : quality[s.f.group] || (touch ? 0.6 : 1) * (crashes.count ? 0.7 : 1); // телефону безопаснее начать с малого, чёткость поднимется сама
     if (upcoming === s) upcoming = null;
     mixing = mixTime = mixLength;
     ui.sceneChanged();
@@ -298,7 +356,20 @@
   function next() { show(upcoming || chooseNext()); }
   function open(saved) {
     const f = CATALOG.find((x) => x.id === saved.id);
-    if (f) show(newScene(f, saved));
+    if (!f) return false;
+    // Шейдеры ещё не собраны: готовим сцену в фоне, а текущая идёт дальше. Иначе окно замерло бы на секунды
+    if (scene && !paused && f.programs && !Object.values(f.programs).map((src) => E.program(...src)).every((p) => p.u)) {
+      dispose(opening); opening = newScene(f, saved);
+      return true;
+    }
+    show(newScene(f, saved));
+    return false;
+  }
+  let opening = null; // сцена, которую выбрали вручную, пока она собирается
+  function workOpening() {
+    const until = performance.now() + 8, s = opening;
+    for (let i = 0; i < 4 && s.task && performance.now() < until; i++) if (s.task.next().done) s.task = null;
+    if (!s.task) show(s);
   }
 
   // Расчёт идёт шагами по 1/60 с, при низкой частоте кадров — по несколько за кадр
@@ -310,21 +381,65 @@
     for (; n > 0; n--) s.sim.step(s.age);
   }
 
+  // ---------- Поворот сцены мышью или пальцем ----------
+  const ACTIVE = 1200, WAIT = 5000; // сколько после поворота рисовать кадры на паузе и не сменять сцену, мс
+  let held = false, turnedAt = -WAIT;
+  function rotate(dx, dy) {
+    const { view, f } = scene, [lo, hi] = Array.isArray(f.turns) ? f.turns : [-1.5, 1.5]; // дальше верх и низ поменялись бы местами
+    view[0] += dx; view[1] = Math.min(hi, Math.max(lo, view[1] + dy));
+    turnedAt = performance.now();
+  }
+  let seen = [0, 0];
+  function glide(dt) {
+    const s = scene, g = s.glide;
+    if (!s.f.turns || !dt) return;
+    if (!held && Math.hypot(...g) > 0.01) { rotate(g[0] * dt, g[1] * dt); g[0] *= Math.exp(-2.5 * dt); g[1] *= Math.exp(-2.5 * dt); }
+    // Следы точек копятся на экране: при повороте старые гасим быстрее, иначе картинка смажется
+    s.blur = Math.exp(-Math.hypot(s.view[0] - seen[0], s.view[1] - seen[1]) / (dt * 60) / 0.08);
+    seen = [...s.view];
+  }
+
+  // ---------- Полёт камерой: сцены с полем fly ----------
+  // push — куда лететь [вправо, вверх, вперёд] от −1 до 1, surge — толчок от колеса или щипка, он сам затухает
+  const input = { push: [0, 0, 0], fast: false };
+  let surge = 0;
+  function fly(dt) {
+    const { sim } = scene;
+    if (!sim || !sim.fly) return;
+    const push = [input.push[0], input.push[1], input.push[2] + surge];
+    surge = Math.abs(surge) > 0.05 ? surge * Math.exp(-4 * dt) : 0;
+    if (push.some((x) => x)) turnedAt = performance.now();
+    sim.fly(dt, { push, fast: input.fast }, paused);
+  }
+
   function advance(dt) {
+    glide(dt);
+    fly(dt);
     audio.update(dt);
     const s = scene, live = dt * s.tempo * (1 + 0.8 * audio.bass); // под музыку всё движется быстрее
     time += dt; s.age += live;
+    // Пока сцену держат, автоповорот стоит, потом не спеша разгоняется. Всё остальное в сцене идёт своим ходом
+    s.calm += ((held ? 0 : 1) - s.calm) * (1 - Math.exp(-dt * (held ? 12 : 1.2)));
+    s.lag += live * (1 - s.calm);
     s.phase += audio.mid * dt * 0.05;
     mixing -= dt;
     oldScale *= Math.pow(2, -oldRate * dt);
     if (s.sim) {
-      if (Math.abs(s.aspect - buffers.w / buffers.h) > 0.03) { // сетки рассчитаны на пропорции окна
-        s.owned.forEach(E.free); s.age = 0; s.sim = makeSim(s);
+      if (Math.min(...crop(s)) < 0.5) { // видно меньше половины (повернули телефон): лучше начать заново
+        s.owned.forEach(E.free); s.age = s.lag = 0; s.sim = makeSim(s);
         if (s.sim.warm) for (let i = 0; i < s.sim.warm[0]; i++) s.sim.warm[1](i);
       }
       stepSim(s, live);
     } else zoom.advance(s, live, s.speed || cfg.speed, cfg.lock || cfg.hold);
 
+    if (resizedAt && performance.now() - resizedAt > 300) { // окно больше не тянут: следующую сцену готовим уже под него
+      resizedAt = 0;
+      if (upcoming && upcoming.sim && Math.min(...crop(upcoming)) < 1) {
+        const { f, saved, number } = upcoming;
+        dispose(upcoming); upcoming = newScene(f, { ...saved, number });
+      }
+    }
+    if (opening) { workOpening(); return; }
     if (draft || draftAt) { workDraft(); return; }
     if (mixing < 0 && !upcoming) upcoming = chooseNext();
     if (upcoming && upcoming.task && upcoming.task.next().done) {
@@ -332,7 +447,7 @@
       if (upcoming.failed && !only && !favoriteBag) { dispose(upcoming); upcoming = null; }
     }
     if (s.sim ? s.age > s.f.duration : s.zoom >= s.depth) s.done = true;
-    if (s.done && !cfg.hold && !cfg.lock) next();
+    if (s.done && !cfg.hold && !cfg.lock && !held && performance.now() - turnedAt > WAIT && !(s.sim && s.sim.busy && s.sim.busy())) next();
   }
 
   // ---------- Кадр ----------
@@ -341,23 +456,39 @@
     ensureInner();
     frame++;
     const s = scene, { g, color, bloom, comp, old } = buffers;
-    const cur = color[frame & 1];
+    const cur = color[frame & 1], uCrop = crop(s);
     if (s.sim) s.sim.draw({ color: cur, g });
-    else zoom.render(s, { cur, hist: color[(frame + 1) & 1], g, frame, time });
+    else zoom.render(s, { cur, hist: color[(frame + 1) & 1], g, frame, time, detail: cfg.detail });
 
     let src = cur;
-    bloom.forEach((b, i) => {
-      E.run(down, b, { uTexel: [1 / src.w, 1 / src.h], uFirst: i === 0 ? 1 : 0 }, { uTex: src });
+    if (cfg.glow) bloom.forEach((b, i) => {
+      E.run(down, b, { uTexel: [1 / src.w, 1 / src.h], uFirst: i === 0 ? 1 : 0, uCrop: i === 0 ? uCrop : [1, 1] }, { uTex: src });
       src = b;
     });
-    for (let i = bloom.length - 1; i > 0; i--)
+    if (cfg.glow) for (let i = bloom.length - 1; i > 0; i--)
       E.run(up, bloom[i - 1], { uTexel: [1 / bloom[i].w, 1 / bloom[i].h] }, { uTex: bloom[i] }, { blend: 'add' });
 
     E.run(mix, comp, {
       uMix: Math.min(1, 1 - mixing / mixTime), uOldScale: oldScale, uTime: s.number % 1000,
-      uBass: audio.bass, uBeat: audio.beat,
+      uBass: audio.bass, uBeat: audio.beat, uCrop, uGlow: cfg.glow,
     }, { uTex: cur, uBloom: bloom[0], uOld: old });
     E.run(final, null, {}, { uTex: comp });
+  }
+
+  // ---------- Показатели для отладки ----------
+  // Средние за полсекунды: числа каждого кадра мелькали бы и не читались
+  const newMeter = () => ({ frames: 0, time: 0, worst: 0, cpu: 0, draw: [], step: [] });
+  let meter = newMeter(), stats = null;
+  let gap = true; // перед этим кадром показ не шёл (запуск, вкладка была скрыта) — не выдавать перерыв за долгий кадр
+  document.addEventListener('visibilitychange', () => { gap = true; });
+  function measure(raw, cpu) {
+    if (E.stepTimer) for (let v; (v = E.stepTimer.read()) !== null;) meter.step.push(v);
+    if (gap) { gap = false; meter = newMeter(); return; }
+    const m = meter, mean = (list) => (list.length ? list.reduce((a, b) => a + b) / list.length : 0);
+    m.frames++; m.time += raw; m.cpu += cpu; m.worst = Math.max(m.worst, raw);
+    if (m.time < 500) return;
+    stats = { fps: 1000 * m.frames / m.time, frame: m.time / m.frames, worst: m.worst, cpu: m.cpu / m.frames, gpu: m.draw.length ? mean(m.draw) + mean(m.step) : null };
+    meter = newMeter();
   }
 
   // ---------- Цикл ----------
@@ -369,13 +500,60 @@
       due = Math.max(due + 1000 / cfg.fps, now - 1000 / cfg.fps);
     }
     const raw = now - last; last = now;
-    if (paused) return;
-    advance(Math.min(raw, 50) / 1000);
-    if (E.timer) E.timer.begin();
-    render();
-    if (E.timer) E.timer.end();
-    adapt(raw);
-    ui.tick(now);
+    if (lost || REPORT.shown) return;
+    try {
+      if (paused) { // время стоит, но рассмотреть сцену с другой стороны можно
+        if (scene.f.turns && now - turnedAt < ACTIVE) {
+          glide(Math.min(raw, 50) / 1000);
+          fly(Math.min(raw, 50) / 1000);
+          if (scene.sim.still) scene.sim.step(scene.age);
+          render();
+        }
+        return;
+      }
+      const began = performance.now(), stepTimer = cfg.stats && E.stepTimer;
+      if (stepTimer) stepTimer.begin();
+      advance(Math.min(raw, 50) / 1000);
+      if (stepTimer) stepTimer.end();
+      if (E.timer) E.timer.begin();
+      render();
+      if (E.timer) E.timer.end();
+      adapt(raw);
+      measure(raw, performance.now() - began);
+      ui.tick(now);
+      if (++smooth === 1) REPORT.stage('');
+      if (smooth === 150) { failures = 0; if (touch) lookForBlack(); }
+    } catch (e) { trouble(e); }
+  }
+  // Сцена не собралась или упала: показываем другую. Если не идёт ни одна — отчёт
+  let smooth = 0, failures = 0;
+  function trouble(e) {
+    if (E.timer) { E.timer.end(); E.stepTimer.end(); }
+    if (lost || E.gl.isContextLost()) return; // об этом позаботится webglcontextlost
+    console.error(e);
+    const bad = opening || draft || upcoming || scene || first;
+    if (bad) broken.add(bad.f.id);
+    smooth = 0;
+    if (++failures > 4) { REPORT.show('Сцены не запускаются', `${[...broken].join(', ')}\n${e.stack || e}`); return; }
+    if (opening) { dispose(opening); opening = null; } else if (draft) { dispose(draft); draft = null; } else if (upcoming) { dispose(upcoming); upcoming = null; } else if (scene) {
+      try { next(); } catch (again) { REPORT.show('Сцены не запускаются', `${[...broken].join(', ')}\n${again.stack || again}`); }
+    }
+  }
+  // Ошибок нет, но на экране пусто: отчёт показывает, на каком проходе пропала картинка
+  function lookForBlack() {
+    const { gl } = E, px = new Float32Array(4 * 64), { g, comp, bloom } = buffers;
+    const light = (t) => {
+      let sum = 0;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+      for (let i = 0; i < 16; i++) {
+        gl.readPixels(Math.floor((t.w - 8) * ((i % 4) + 0.5) / 4), Math.floor((t.h - 8) * (Math.floor(i / 4) + 0.5) / 4), 8, 8, gl.RGBA, gl.FLOAT, px);
+        for (let k = 0; k < px.length; k += 4) sum += Math.abs(px[k]) + Math.abs(px[k + 1]) + Math.abs(px[k + 2]);
+      }
+      return sum;
+    };
+    const all = light(comp);
+    if (all > 0) return;
+    REPORT.show('Картинка получается чёрной', `Сцена ${scene.f.id}, холст ${canvas.width}×${canvas.height}, чёткость ${scene.quality}\nсборка ${all}, цвет ${light(buffers.color[frame & 1])}, высота ${light(g)}, свечение ${light(bloom[0])}, ошибка GL ${gl.getError()}`);
   }
 
   // ---------- Управление (вызывает ui.js) ----------
@@ -384,7 +562,8 @@
     get scene() { return scene; },
     get paused() { return paused; },
     get buffers() { return buffers; },
-    iterations: () => zoom.iterations(scene),
+    get stats() { return stats; },
+    iterations: () => zoom.iterations(scene, cfg.detail),
     togglePause() { paused = !paused; },
     nextPalette() { app.setPalette((scene.paletteIndex + 1) % PALETTES.length); },
     setPalette(i) {
@@ -403,6 +582,16 @@
     get number() { return draftAt || draft ? scene.wanted : scene.number; },
     resetKnobs() { scene.pinned = {}; scene.repaint = false; remake(app.number); },
     faster(k) { cfg.speed = Math.min(5, Math.max(0.2, (scene.speed || cfg.speed) * k)); scene.speed = 0; },
+    // Поворот: углы в радианах; release — отпустили, дальше сцена крутится по инерции (радиан в секунду)
+    get turnable() { return !!(scene && scene.f.turns); },
+    grab() { if (!app.turnable) return; held = true; scene.glide = [0, 0]; },
+    rotate(dx, dy) { if (app.turnable) rotate(dx, dy); },
+    release(vx, vy) { held = false; turnedAt = performance.now(); if (app.turnable) scene.glide = [vx, vy]; },
+    // Полёт: направление от клавиш, толчок колесом, места с кнопок (−1 — камера летит сама)
+    get flying() { return !!(scene && scene.f.fly); },
+    drive(push, fast) { input.push = push; input.fast = fast; turnedAt = performance.now(); },
+    thrust(k) { surge = Math.max(-3, Math.min(3, surge + k)); turnedAt = performance.now(); },
+    goTo(i) { if (app.flying) { surge = 0; scene.glide = [0, 0]; scene.sim.go(i); turnedAt = performance.now() + 3000; } }, // на паузе хватит времени долететь
     // Описание показа, по которому его можно повторить
     snapshot() {
       const soon = draft || draftAt; // сцена перестраивается: цвет и место у новой будут свои
@@ -412,6 +601,7 @@
         ...(soon ? {} : { look: Object.fromEntries(COMMON.map((k) => [k, scene[k]])) }),
         ...(scene.sim ? {} : { speed: scene.speed || cfg.speed }),
         ...(Object.keys(scene.pinned).length ? { knobs: { ...scene.pinned } } : {}),
+        ...(!scene.f.fly && scene.view.some((v) => v) ? { view: scene.view.map((v) => +v.toFixed(3)) } : {}),
         ...(scene.goal && !soon ? { goal: scene.goal, zoom: Math.max(0, scene.zoom - 0.5) } : {}),
       };
     },
@@ -426,6 +616,12 @@
     configure(change, fresh) {
       Object.assign(cfg, change); due = 0;
       if (change.speed) scene.speed = 0;
+      if (change.auto === false) { scene.quality = 1; for (const g in quality) delete quality[g]; }
+      if (change.points) { // частицы заводятся при создании сцены, поэтому её надо построить заново
+        if (scene.counted) remake(app.number);
+        dispose(upcoming); upcoming = null;
+      }
+      if (paused && ['points', 'detail', 'glow', 'auto'].some((k) => k in change)) refresh();
       if (!fresh) return;
       fillBags(); dispose(upcoming); upcoming = null;
     },
@@ -440,13 +636,18 @@
     if (paused) { scene.prev = null; for (let i = 0; i < 6; i++) render(); }
   }
   const ui = createUI(app);
+  let resizedAt = 0;
+  addEventListener('resize', () => {
+    resizedAt = performance.now();
+    if (paused && scene && !lost) refresh(); // на паузе кадры не идут, и картинка растянулась бы
+  });
 
   // Для проверки: открыть сцену id на доле пути part (0..1), нарисовать frames кадров с чёткостью q.
   // fresh — построить заново, можно с описанием: { id, number, knobs }
   window.debugShow = (id, part, frames = 24, q = 1, fresh = false) => {
     paused = true; frame = 0;
     const f = CATALOG.find((x) => x.id === id);
-    if (scene.f !== f || fresh) show(newScene(f, fresh.id ? fresh : {}));
+    if (!scene || scene.f !== f || fresh) show(newScene(f, fresh.id ? fresh : {}));
     mixing = 0; scene.quality = q;
     if (scene.sim) {
       while (scene.age < f.duration * part) { scene.age += 1 / 60; stepSim(scene, 1 / 60); if (scene.age % 0.5 < 1 / 60) render(); }
@@ -459,6 +660,21 @@
     return { canvas, depth: scene.depth, scene };
   };
 
-  show(chooseNext());
-  requestAnimationFrame((t) => { last = t; loop(t); });
-})();
+  // Первая сцена тоже собирается по частям: иначе на слабой видеокарте страница надолго замирает
+  function start(now) {
+    if (!scene && !lost) {
+      try {
+        if (!first) { first = chooseNext(); REPORT.stage(`подготовка сцены ${first.f.id}`); }
+        const until = performance.now() + 12;
+        while (first.task && performance.now() < until) if (first.task.next().done) first.task = null;
+        if (!first.task) { REPORT.stage(`первый кадр сцены ${first.f.id}`); show(first); }
+      } catch (e) { scene = null; trouble(e); dispose(first); first = null; }
+    }
+    if (REPORT.shown) return;
+    if (!scene) { requestAnimationFrame(start); return; }
+    if (first !== scene) dispose(first); // сцену уже открыли через debugShow
+    first = null; last = now; document.body.classList.remove('starting');
+    loop(now);
+  }
+  requestAnimationFrame(start);
+})(); } catch (e) { REPORT.show('Не удалось запустить', e.stack || e); throw e; }

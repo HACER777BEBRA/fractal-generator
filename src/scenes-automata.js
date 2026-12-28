@@ -66,7 +66,7 @@
     { m: 6, b: [1], g: 1 }, { m: 6, b: [1, 3], g: 1 }, { m: 6, b: [1, 4], g: 1 }, { m: 6, b: [1, 3, 5], g: 1 }, { m: 6, b: [1, 5, 6], g: 1 },
     { m: 26, b: [1], g: 1 }, { m: 26, b: [1, 4], g: 1 }, { m: 26, b: [1, 3, 6], g: 1 }, { m: 6, b: [1, 3], s: [1, 2], g: 5 },
   ];
-  push({ id: 'crystal', name: 'Кристалл из кубиков', group: 'life', duration: 50 }, {
+  push({ id: 'crystal', name: 'Кристалл из кубиков', group: 'life', duration: 50, turns: true }, {
     seed: [FRAG + RANDOM + `void main(){ ivec2 q = ivec2(gl_FragCoord.xy); vec3 p = abs(vec3(q.x % ${N}, q.y % ${N}, q.x/${N} + q.y/${N}*10) - ${N / 2}.); float r = max(p.x, max(p.y, p.z)); outColor = vec4(step(r, 0.), 0., 0., 0.); }`],
     step: [FRAG + RANDOM + CUBE + `uniform float uNear, uFade, uNow, uMelt, uBorn[27], uStay[27];
       void main(){ ivec2 q = ivec2(gl_FragCoord.xy); ivec3 p = ivec3(q.x % N, q.y % N, q.x/N + q.y/N*10); vec4 c = cell(p); int n = 0, open = 0;
@@ -74,13 +74,14 @@
         if (uMelt > .5) { seedRandom(); if (c.x > 0. && open > 0 && rnd() < .16 + .1*float(open)) c.x = 0.; outColor = c; return; }
         if (c.x > .99) { if (uStay[n] < .5) c.x -= 1./uFade; } else if (c.x > 0.) c.x = max(c.x - 1./uFade, 0.); else if (uBorn[n] > .5) { c.x = 1.; c.y = uNow; }
         if (c.x < .02) c.x = 0.; outColor = c; }`],
-    look: [FRAG + CUBE + `uniform vec3 uCam; uniform mat3 uRot; uniform float uNow, uPart, uSize;
+    // uGrown — докуда кристалл мог дорасти: дальше пусто, и луч туда не идёт
+    look: [FRAG + CUBE + `uniform vec3 uCam; uniform mat3 uRot; uniform float uNow, uPart, uSize, uGrown;
       float full(ivec3 p){ return step(.01, cell(p).x); }
-      vec3 shoot(vec2 uv){ vec3 rd = normalize(uRot*vec3(uv, 1.35)), ro = uCam + float(N)*.5, inv = 1./(rd + vec3(equal(rd, vec3(0)))*1e-5), a = -ro*inv, b = (float(N) - ro)*inv, lo = min(a, b), hi = max(a, b);
+      vec3 shoot(vec2 uv){ vec3 rd = normalize(uRot*vec3(uv, 1.35)), ro = uCam + float(N)*.5, inv = 1./(rd + vec3(equal(rd, vec3(0)))*1e-5), a = (float(N)*.5 - uGrown - ro)*inv, b = (float(N)*.5 + uGrown - ro)*inv, lo = min(a, b), hi = max(a, b);
         vec3 back = palette(uPhase + .04)*.05*(1. - dot(uv,uv)) + .002; float t = max(max(lo.x, max(lo.y, lo.z)), 0.), end = min(hi.x, min(hi.y, hi.z)); if (t >= end) return back;
-        vec3 p = ro + rd*(t + 1e-3), s = sign(rd), nrm = vec3(0); ivec3 i = ivec3(floor(p)); vec3 side = (vec3(i) + step(0., rd) - ro)*inv, dt = abs(inv); nrm = -s*step(max(lo.yzx, lo.zxy), lo);
+        vec3 p = ro + rd*(t + 1e-3), s = sign(rd), nrm = vec3(0); ivec3 i = ivec3(floor(p)); vec3 side = (vec3(i) + step(0., rd) - ro)*inv, dt = abs(inv); float gone = t; nrm = -s*step(max(lo.yzx, lo.zxy), lo);
         for (int k = 0; k < ${N * 3}; k++) {
-          if (any(lessThan(i, ivec3(0))) || any(greaterThanEqual(i, ivec3(N)))) break;
+          if (gone >= end) break;
           vec4 c = cell(i);
           if (c.x > 0.) { float sz = .5*(c.y >= uNow && uNow > 0. ? uPart : 1.)*(.35 + .65*c.x); vec3 mid = vec3(i) + .5, A = (mid - sz - ro)*inv, B = (mid + sz - ro)*inv, l = min(A, B), h = max(A, B); float tn = max(l.x, max(l.y, l.z)), tf = min(h.x, min(h.y, h.z));
             if (tn < tf) { nrm = -s*step(l.yzx, l)*step(l.zxy, l); vec3 q = ro + rd*tn, f = q - vec3(i); ivec3 o = i + ivec3(nrm); vec3 u = abs(nrm.x) > .5 ? vec3(0,1,0) : vec3(1,0,0), v = cross(abs(nrm), u); v = abs(v); float x = dot(f, u), y = dot(f, v); ivec3 U = ivec3(u), V = ivec3(v);
@@ -88,6 +89,7 @@
               float ao = 1. - .27*mix(mix(k4.x, k4.y, x), mix(k4.z, k4.w, x), y), e = min(min(x, 1. - x), min(y, 1. - y)), r = length(mid - float(N)*.5)/uSize;
               vec3 L = normalize(uRot*vec3(-.5, .75, -.55)); float dif = max(dot(nrm, L), 0.), deep = clamp(.25 + .95*r, 0., 1.15), hue = uPhase + .1 + .62*r + .03*mod(c.y, 2.), fresh = c.y >= uNow - 1. && uNow > 0. ? 1. : 0.;
               vec3 col = palette(hue) + .035; col *= .62/pow(max(dot(col, vec3(.3,.5,.2)), .02), .6)*.62; col *= (dif*1.1 + .3)*ao*deep*(.72 + .28*smoothstep(.0, .1, e)); col += bright(hue + .25)*(fresh*(.16 + .3*uBass) + (c.x < .99 ? .1*c.x : 0.)); return mix(back, col, exp(-tn*.0012)); } }
+          gone = min(side.x, min(side.y, side.z));
           if (side.x < side.y && side.x < side.z) { side.x += dt.x; i.x += int(s.x); } else if (side.y < side.z) { side.y += dt.y; i.y += int(s.y); } else { side.z += dt.z; i.z += int(s.z); } }
         return back; }
       void main(){ vec2 u = UV, e = vec2(.125, .375)/uRes.y; outColor = vec4(.25*(shoot(u + e.xy) + shoot(u + vec2(-e.y, e.x)) + shoot(u - e.xy) + shoot(u + vec2(e.y, -e.x))), 1.); }`],
@@ -110,10 +112,11 @@
         for (const k = r ? 0 : Math.min(70, Math.floor((at - PERIOD + 5) * 7)); melt < k;) { melt++; go(1); }
       },
       draw(out) {
-        const t = s.age, at = t - round * PERIOD, a = spin + way * t * 0.16, b = tilt + 0.22 * Math.sin(t * 0.13), want = Math.min(LAST, at * RATE) + 4;
+        const t = s.age, at = t - round * PERIOD, look = t - s.lag, a = spin + way * look * 0.16, b = tilt + 0.22 * Math.sin(look * 0.13), want = Math.min(LAST, at * RATE) + 4;
         size += (want - size) * (want < size ? 0.03 : 0.2); if (t < 0.1) size = want;
         const F = [-Math.sin(a) * Math.cos(b), -Math.sin(b), -Math.cos(a) * Math.cos(b)], R = [-Math.cos(a), 0, Math.sin(a)], U = [R[1] * F[2] - R[2] * F[1], R[2] * F[0] - R[0] * F[2], R[0] * F[1] - R[1] * F[0]].map((x) => -x), D = 12 + size * 3.3;
-        ctx.run('look', out.color, { uCam: F.map((x) => -x * D), uRot: { mat3: [...R, ...(U[1] < 0 ? U.map((x) => -x) : U), ...F] }, uNow: n < LAST ? n : -1, uPart: Math.min(1, (at * RATE % 1) * 1.6), uSize: LAST }, { uTex: f.a });
+        const { cam, mat } = KIT.orbit(s.view, F.map((x) => -x * D), [...R, ...(U[1] < 0 ? U.map((x) => -x) : U), ...F]);
+        ctx.run('look', out.color, { uCam: cam, uRot: { mat3: mat }, uNow: n < LAST ? n : -1, uPart: Math.min(1, (at * RATE % 1) * 1.6), uSize: LAST, uGrown: Math.min(N / 2, n + 2) }, { uTex: f.a });
       },
       facts: () => [`кубик рождается, если соседей ${rule.b.join(', ').replace(/, (\d+)$/, ' или $1')} из ${rule.m}`, melt ? 'кристалл тает с поверхности' : `шаг ${n} из ${LAST}`],
     };

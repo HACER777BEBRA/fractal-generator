@@ -68,6 +68,8 @@ void main(){
   // Когда |z| < |d|, точность падает: переходим на строку 1 (rebasing).
   // f.settles — ранний выход для множеств Жюлиа с притягивающим циклом: орбита нуля лежит
   // глубоко внутри, и точка, которая с ней слилась, уже точно не убежит.
+  // mark — ранний выход для степеней 3 и 4: состояние повторилось в точности, значит, точка ходит по кругу и не убежит.
+  // Для степени 2 проверка дороже выигрыша.
   const deepFractal = (f) => `
 uniform sampler2D uOrbit;
 uniform ivec2 uOrbitLen;
@@ -78,7 +80,7 @@ vec4 fractal(vec2 p){
   vec2 dc = ${f.julia ? 'vec2(0)' : 'p'}, d = ${f.julia ? 'p' : 'vec2(0)'};
   int row = 0, i = 0;
   vec2 Z = texelFetch(uOrbit, ivec2(0,0), 0).xy;
-  float trap = 1e9;
+  float trap = 1e9;${f.power > 2 ? ' vec2 mark = vec2(1e9); int wait = 32;' : ''}
   for (int n = 0; n < uMaxIter; n++) {
     ${deltaStep(f)}
     d += dc; i++;
@@ -90,6 +92,7 @@ vec4 fractal(vec2 p){
     ${f.settles ? 'if (row == 1 && uOrbitLen.y >= 4096 && dot(d,d) < 1e-10) break;' : ''}
     if (r2 < dot(d,d) || i >= (row == 0 ? uOrbitLen.x : uOrbitLen.y) - 1) {
       d = z; Z = vec2(0); row = 1; i = 0;
+      ${f.power > 2 ? 'if (d == mark) break; if (n >= wait) { mark = d; wait = 2*n; }' : ''}
     }
   }
   return vec4(-1., sqrt(trap), 0., 0.);
@@ -163,19 +166,21 @@ void main(){
   {
     // чем дальше посчитанная точка, тем меньше ей веры: детали копятся за несколько кадров
     float trust = part > .999 ? 1. : min(1.25*exp(-2.2*dot(off, off)), 1.);
-    col = mix(texture(uHist, q).rgb, col, uBlend*trust);
+    vec3 was = texture(uHist, q).rgb; // испорченная точка (не число) иначе осталась бы в накоплении навсегда
+    if (was.r + was.g + was.b >= 0. && was.r + was.g + was.b < 1e4) col = mix(was, col, uBlend*trust);
   }
   outColor = vec4(col, 1.);
 }`;
 
   const DOWN = HEAD + `
-uniform sampler2D uTex; uniform vec2 uTexel, uRes; uniform float uFirst; out vec4 outColor;
+uniform sampler2D uTex; uniform vec2 uTexel, uRes, uCrop; uniform float uFirst; out vec4 outColor; // uCrop — видимая в окне доля картинки
 void main(){
-  vec2 q = gl_FragCoord.xy/uRes;
+  vec2 q = .5 + (gl_FragCoord.xy/uRes - .5)*uCrop;
   vec3 c = texture(uTex, q).rgb*.5;
   c += .125*(texture(uTex, q + uTexel*vec2(1,1)).rgb + texture(uTex, q + uTexel*vec2(-1,1)).rgb
            + texture(uTex, q + uTexel*vec2(1,-1)).rgb + texture(uTex, q + uTexel*vec2(-1,-1)).rgb);
-  if (uFirst > .5) { float l = max(c.r, max(c.g, c.b)); c *= smoothstep(.2, 1.1, l); }
+  if (uFirst > .5) { float l = max(c.r, max(c.g, c.b)); c *= smoothstep(.2, 1.1, l);
+    if (!(c.r + c.g + c.b >= 0. && c.r + c.g + c.b < 1e4)) c = vec3(0); } // одна испорченная точка через свечение погасила бы весь экран
   outColor = vec4(c, 1.);
 }`;
 
@@ -190,13 +195,13 @@ void main(){
 
   // Сборка: свечение, отклик на музыку, растворение прошлой сцены в новой
   const MIX = HEAD + `
-uniform sampler2D uTex, uBloom, uOld; uniform vec2 uRes; uniform float uMix, uOldScale, uTime, uBass, uBeat; out vec4 outColor;
+uniform sampler2D uTex, uBloom, uOld; uniform vec2 uRes, uCrop; uniform float uMix, uOldScale, uTime, uBass, uBeat, uGlow; out vec4 outColor;
 float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + uTime)*43758.5453); }
 float blob(vec2 p){ vec2 i = floor(p), f = p - i; f = f*f*(3. - 2.*f);
   return mix(mix(h(i), h(i + vec2(1,0)), f.x), mix(h(i + vec2(0,1)), h(i + 1.), f.x), f.y); }
 void main(){
   vec2 q = gl_FragCoord.xy/uRes, z = .5 + (q - .5)*(1. - .014*uBeat);
-  vec3 c = (texture(uTex, z).rgb + texture(uBloom, z).rgb*(.4 + .35*uBass))*(1. + .22*uBeat);
+  vec3 c = (texture(uTex, .5 + (z - .5)*uCrop).rgb + texture(uBloom, z).rgb*(.4 + .35*uBass)*uGlow)*(1. + .22*uBeat);
   if (uMix < 1.) {
     vec2 p = (q - .5)*vec2(uRes.x/uRes.y, 1.)*3.;
     float n = .65*blob(p + 7.) + .35*blob(p*2.7), k = smoothstep(0., 1., uMix*1.9 - .9*n);

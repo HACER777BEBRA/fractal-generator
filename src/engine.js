@@ -53,7 +53,18 @@ window.createEngine = function (canvas) {
     const fb = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    return { tex, fb, w, h };
+    return { tex, fb, w, h, o };
+  }
+  // Новый размер у той же текстуры: ссылки на неё в сцене остаются верными. o.keep — перенести картинку
+  function resize(t, w, h) {
+    if (t.w === w && t.h === h) return;
+    const was = { ...t };
+    Object.assign(t, target(w, h, t.o));
+    if (t.o.keep) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.fb);
+      gl.blitFramebuffer(0, 0, was.w, was.h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+    }
+    free(was);
   }
   // Готовые числа из JS: Float32Array длиной w*h*4
   function write(t, array) {
@@ -114,22 +125,26 @@ window.createEngine = function (canvas) {
 
   // ---------- Время работы видеокарты ----------
   const clock = gl.getExtension('EXT_disjoint_timer_query_webgl2');
-  const queries = [], spare = [];
-  let timing = false;
-  const timer = clock && {
-    begin() {
-      if (queries.length > 5) return; // видеокарта отстала, лишнего не спрашиваем
-      const q = spare.pop() || gl.createQuery();
-      gl.beginQuery(clock.TIME_ELAPSED_EXT, q); queries.push(q); timing = true;
-    },
-    end() { if (timing) gl.endQuery(clock.TIME_ELAPSED_EXT); timing = false; },
-    // Миллисекунды одного из прошлых кадров или null, если ответа ещё нет
-    read() {
-      if (!queries.length || !gl.getQueryParameter(queries[0], gl.QUERY_RESULT_AVAILABLE)) return null;
-      const q = queries.shift(); spare.push(q);
-      return gl.getParameter(clock.GPU_DISJOINT_EXT) ? null : gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6;
-    },
-  };
+  function stopwatch() { // одновременно может идти только один
+    const queries = [], spare = [];
+    let timing = false;
+    return {
+      begin() {
+        if (queries.length > 5) return; // видеокарта отстала, лишнего не спрашиваем
+        const q = spare.pop() || gl.createQuery();
+        gl.beginQuery(clock.TIME_ELAPSED_EXT, q); queries.push(q); timing = true;
+      },
+      end() { if (timing) gl.endQuery(clock.TIME_ELAPSED_EXT); timing = false; },
+      // Миллисекунды одного из прошлых кадров или null, если ответа ещё нет
+      read() {
+        if (!queries.length || !gl.getQueryParameter(queries[0], gl.QUERY_RESULT_AVAILABLE)) return null;
+        const q = queries.shift(); spare.push(q);
+        return gl.getParameter(clock.GPU_DISJOINT_EXT) ? null : gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6;
+      },
+    };
+  }
+  // timer — отрисовка, по ней подстраивается чёткость; stepTimer — расчёт сцены, только для показателей
+  const timer = clock && stopwatch(), stepTimer = clock && stopwatch();
 
-  return { gl, timer, program, ready, finish, target, data, write, free, clear, mips, pass, bind, draw, run };
+  return { gl, timer, stepTimer, program, ready, finish, target, resize, data, write, free, clear, mips, pass, bind, draw, run };
 };

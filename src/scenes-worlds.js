@@ -40,11 +40,11 @@
   // Облёт с постепенным сближением
   function orbiter(s, o) {
     const a0 = s.rand() * 6.28, sp = (s.rand() < 0.5 ? -1 : 1) * o.turn, m0 = s.rand() * o.vary, p = { fov: 1.05 };
-    p.step = (t) => {
-      const a = a0 + t * sp, e = o.rise * Math.sin(t * 0.07 + a0), k = Math.min(1, t / 36), dist = o.from + (o.to - o.from) * k * k * (3 - 2 * k);
+    p.step = (t, look = t) => {
+      const a = a0 + look * sp, e = o.rise * Math.sin(look * 0.07 + a0), k = Math.min(1, look / 36), dist = o.from + (o.to - o.from) * k * k * (3 - 2 * k);
       p.cam = [Math.cos(a) * Math.cos(e) * dist, Math.sin(e) * dist, Math.sin(a) * Math.cos(e) * dist];
-      const aim = [o.aim * k * Math.sin(a), 0.2 * k * Math.sin(t * 0.06), -o.aim * k * Math.cos(a)];
-      p.rot = frameOf(V.norm(V.add(aim, p.cam, -1)), [0.12 * Math.sin(t * 0.05), 1, 0]).mat;
+      const aim = [o.aim * k * Math.sin(a), 0.2 * k * Math.sin(look * 0.06), -o.aim * k * Math.cos(a)];
+      p.rot = frameOf(V.norm(V.add(aim, p.cam, -1)), [0.12 * Math.sin(look * 0.05), 1, 0]).mat;
       p.morph = m0 + o.morph(t);
     };
     p.facts = o.facts && (() => o.facts(p));
@@ -55,7 +55,7 @@
   // --- Кватернионное Жюлиа ---------------------------------------------------------------------
   const quatC = (m) => [0.5, 3.9, 1.4, 1.1].map((v, i) => 0.45 * Math.cos(v + m * [1.2, 1.7, 1.3, 2.5][i]) - (i ? 0 : 0.3));
   space('quat-julia', 'Кватернионное Жюлиа', {
-    far: '6.', tint: '.6', ember: '2.', steps: 130, safe: '.85', light: '1.2', duration: 55,
+    far: '6.', tint: '.6', ember: '2.', steps: 130, safe: '.85', light: '1.2', duration: 55, turns: true,
     de: `float de(vec3 p){
       float r = length(p); trap = 1.; if (r > 1.75) return r - 1.55;
       vec4 z = vec4(p, 0.), c = .45*cos(vec4(.5,3.9,1.4,1.1) + uMorph*vec4(1.2,1.7,1.3,2.5)) - vec4(.3,0,0,0); float d = 1., m = dot(z,z); trap = m;
@@ -68,7 +68,7 @@
 
   // --- Складчатый собор: сложить, повернуть, увеличить — девять раз -----------------------------
   space('kifs', 'Складчатый собор', {
-    far: '7.', tint: '.5', ember: '1.1', steps: 130, safe: '.8', light: '1.25', duration: 55,
+    far: '7.', tint: '.5', ember: '1.1', steps: 130, safe: '.8', light: '1.25', duration: 55, turns: true,
     de: `float de(vec3 p){
       float s = 1.; trap = 1e9; float r = length(p); if (r > 2.6) { trap = 1.; return r - 2.3; }
       mat2 a = rot(.24*sin(uMorph)), b = rot(.2*sin(uMorph*.73 + 1.));
@@ -109,14 +109,14 @@ float cloudy(vec2 p){ return vn(p).x*.5 + vn(p*2.1 + 3.).x*.27 + vn(p*4.3 + 7.).
 void main(){
   vec2 uv = (gl_FragCoord.xy + uJitter - .5*uRes)/uRes.y; vec3 rd = normalize(uRot*vec3(uv*uFov, 1.)); const float far = 26.; float t = .02, px = uFov/uRes.y; bool hit = false;
   vec3 L = normalize(vec3(cos(uMorph), .3, sin(uMorph)));
-  for (int i = 0; i < 170; i++) { vec3 p = uCam + rd*t; if (p.y > 2.2 && rd.y > 0.) break; float h = p.y - H(p.xz, t < 5. ? 7 : 5); if (h < px*t*1.2) { hit = true; break; } t += max(h*.42, px*t); if (t > far) break; }
+  for (int i = 0; i < int(170.*uFine); i++) { vec3 p = uCam + rd*t; if (p.y > 2.2 && rd.y > 0.) break; float h = p.y - H(p.xz, t < 5. ? 7 : 5); if (h < px*t*1.2) { hit = true; break; } t += max(h*.42, px*t); if (t > far) break; }
   float sun = max(dot(rd, L), 0.), up = max(rd.y, 0.); vec3 glow = bright(uPhase + .45), haze = mix(palette(uPhase + .12)*.3 + .02, glow*.42, .25 + .75*pow(sun, 4.));
   vec3 c = mix(haze, palette(uPhase + .02)*.28 + .012, smoothstep(-.02, .42, up)); c += glow*(.3*pow(sun, 24.) + 2.2*smoothstep(.9993, .9998, sun));
   if (rd.y > .01) { float k = cloudy(uCam.xz*.12 + rd.xz/(rd.y + .12)*.7 + uTime*.01); c = mix(c, haze*1.15 + glow*.22*pow(sun, 3.), smoothstep(.5, .8, k)*.7*smoothstep(.01, .12, rd.y)); }
   if (hit) {
     vec3 p = uCam + rd*t; float e = max(px*t*1.2, .0009); int o = t < 2. ? 10 : t < 6. ? 8 : 6; float h0 = H(p.xz, o);
     vec3 N = normalize(vec3(h0 - H(p.xz + vec2(e,0), o), e, h0 - H(p.xz + vec2(0,e), o)));
-    float sh = 1., s = .03; for (int i = 0; i < 24; i++) { vec3 q = p + L*s; float h = q.y - H(q.xz, 5); sh = min(sh, 11.*h/s); s += clamp(h, .02, .25); if (sh < .01 || q.y > 2.2) break; } sh = clamp(sh, 0., 1.);
+    float sh = 1., s = .03; for (int i = 0; i < int(24.*max(uFine, 1.)); i++) { vec3 q = p + L*s; float h = q.y - H(q.xz, 5); sh = min(sh, 11.*h/s); s += clamp(h, .02, .25); if (sh < .01 || q.y > 2.2) break; } sh = clamp(sh, 0., 1.);
     float grit = vn(p.xz*70.).x, snow = smoothstep(.5, .8, N.y + .05*grit)*smoothstep(.55, .95, h0 + .25*vn(p.xz*4.).x), dif = max(dot(N, L), 0.)*sh;
     vec3 rock = palette(uPhase + .26 + .12*h0 + .05*grit)*.34 + .02, low = palette(uPhase + .62)*.22 + .01; rock = mix(low, rock, smoothstep(.25, .75, h0 + .2*(1. - N.y)));
     rock = mix(rock, vec3(.62,.68,.78), snow);
@@ -131,11 +131,11 @@ void main(){
       const top = () => { let m = 0; for (let k = 0; k < 7; k++) m = Math.max(m, h(x + Math.cos(a) * k * 0.13, z + Math.sin(a) * k * 0.13)); return m + 0.34; };
       // Солнце впереди и сбоку, чтобы склоны были рельефными
       p.morph = a + (s.rand() < 0.5 ? -1 : 1) * (0.7 + s.rand() * 0.6); y = top();
-      let turn = 0;
+      let turn = 0, level = y;
       p.step = () => {
         n++; way += 0.0062;
         const want = 0.0016 * Math.sin(n * 0.004 + bend); turn += (want - turn) * 0.02; a += turn;
-        x += Math.cos(a) * 0.0062; z += Math.sin(a) * 0.0062; y += (top() - y) * 0.013; y = Math.max(y, h(x, z) + 0.07);
+        x += Math.cos(a) * 0.0062; z += Math.sin(a) * 0.0062; level += (top() - level) * 0.026; y += (level - y) * 0.026; y = Math.max(y, h(x, z) + 0.07);
         p.cam = [x, y, z];
         const f = frameOf(V.norm([Math.cos(a), -0.24, Math.sin(a)]), [0, 1, 0]);
         p.rot = frameOf(f.mat.slice(6), V.add(f.up, f.right, turn * 110)).mat;
@@ -149,7 +149,7 @@ void main(){
   // --- Проволочные фигуры на трёхмерной сфере в четырёхмерном пространстве ------------------------
   // curve(i, u, hue) — точка i-й линии; поворот в 4D, затем стереографическая тень в наше пространство
   function wires(d) {
-    push({ id: d.id, name: d.name, group: 'space', duration: d.duration || 50 }, {
+    push({ id: d.id, name: d.name, group: 'space', duration: d.duration || 50, turns: true }, {
       back: [FRAG + 'void main(){ float r = dot(UV, UV); outColor = vec4(palette(uPhase + .05)*.05*exp(-r*2.5) + .0015, 1.); }'],
       tube: [FRAG + `in vec3 vCol; in float vAt, vThin; uniform float uGain; void main(){ float a = abs(vAt), core = sqrt(max(1. - a*a*3.2, 0.)); vec3 c = vCol*(core*.55 + .1*exp(-a*a*4.)*(1. - a)) + vec3(1.)*pow(core, 9.)*.1*dot(vCol, vec3(.4)); outColor = vec4(c*uGain*vThin, 1.); }`,
         HEAD + `uniform sampler2D uState; uniform vec4 uTurn; uniform vec2 uLook; uniform float uSeg, uWide, uDist, uCount, uMost; out vec3 vCol; out float vAt, vThin;
@@ -171,10 +171,10 @@ void main(){ int id = gl_VertexID/6, k = gl_VertexID % 6, n = int(uSeg), i = id 
       const uState = ctx.data(w, rows, a), t0 = s.rand() * 90, sg = s.rand() < 0.5 ? -1 : 1;
       return {
         draw(out) {
-          const t = s.age, q = t0 + t;
+          const t = s.age - s.lag, q = t0 + t;
           ctx.run('back', out.color);
           ctx.run('tube', out.color, {
-            uTurn: d.turn(q, sg), uLook: [q * 0.07, 0.45 + 0.35 * Math.sin(q * 0.06)], uSeg: d.seg, uWide: p.wide, uCount: n, uDist: (p.dist || 5.4) - 1.2 * Math.sin(t * 0.055), uMost: p.most || 0.05, uGain: p.gain * (1 + 0.7 * ctx.audio.bass), ...(p.extra || {}),
+            uTurn: d.turn(q, sg), uLook: [q * 0.07 + s.view[0], 0.45 + 0.35 * Math.sin(q * 0.06) + s.view[1]], uSeg: d.seg, uWide: p.wide, uCount: n, uDist: (p.dist || 5.4) - 1.2 * Math.sin(t * 0.055), uMost: p.most || 0.05, uGain: p.gain * (1 + 0.7 * ctx.audio.bass), ...(p.extra || {}),
           }, { uState }, { blend: 'add', tris: n * d.seg * 6 });
         },
         facts: () => p.facts,

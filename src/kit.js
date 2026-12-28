@@ -7,13 +7,15 @@
 //   ресурсы из ctx.target() и ctx.data() освобождает main.js
 //   s.rand() — случайные числа показа (не Math.random: иначе избранное не повторится)
 //   s.knob(ключ, обычное значение, имена?) — число, которое можно менять в «Параметрах»; список — в knobs.js
+//   s.view — поворот мышью [вбок, вверх] в радианах, в шейдерах uGaze; у сцены должно быть поле turns
+//   fly: true — камерой управляет человек: create() возвращает ещё fly(dt, input, paused), go(i), stops, stop и busy()
 //   s.link(p) — подставить в p то, что выбрано в «Параметрах»
 (function () {
   'use strict';
 
   const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
-uniform vec2 uRes; uniform float uTime, uPhase, uFrame, uBass, uTreble; uniform vec2 uSeed; uniform vec3 uPal[6];
+uniform vec2 uRes; uniform float uTime, uPhase, uFrame, uBass, uTreble, uFine; uniform vec2 uSeed; uniform vec3 uPal[6];
 vec3 palette(float t){
   t = fract(t)*6.; int i = int(t); float f = t - float(i); f = f*f*(3. - 2.*f);
   return mix(uPal[i % 6], uPal[(i + 1) % 6], f);
@@ -96,7 +98,7 @@ vec4 bicubic(sampler2D t, vec2 q){
   const swap = (make) => { const p = { a: make(), b: make() }; p.flip = () => { [p.a, p.b] = [p.b, p.a]; }; return p; };
 
   window.SCENES = [];
-  const push = (d, programs, create) => SCENES.push({ id: d.id, name: d.name, group: d.group, duration: d.duration || 45, programs, create });
+  const push = (d, programs, create) => SCENES.push({ id: d.id, name: d.name, group: d.group, duration: d.duration || 45, turns: d.turns, fly: d.fly, programs, create });
 
   // ---------- Заготовки сцен. params(s) — числа показа, tick(p, t) меняет их по ходу ----------
   // Картинка-формула. relief — через LIT, part — считать в уменьшенном размере
@@ -106,7 +108,7 @@ vec4 bicubic(sampler2D t, vec2 q){
       ...(d.part ? { grow: [FRAG + BICUBIC + 'uniform sampler2D uTex; void main(){ vec2 q = gl_FragCoord.xy/uRes; vec4 a = texture(uTex, q), b = bicubic(uTex, q); outColor = ' + (d.relief ? 'b' : 'vec4(max(a + (a - b)*.5, 0.).rgb, 1.)') + '; }'] } : {}),
     }, (ctx, s) => {
       const p = s.link(d.params ? d.params(s) : {});
-      const small = d.part ? ctx.target(Math.round(ctx.w * d.part), Math.round(ctx.h * d.part)) : null;
+      const small = d.part ? ctx.sized(d.part) : null;
       return {
         facts: d.facts && (() => d.facts(p, s.age)),
         draw(out) {
@@ -172,5 +174,32 @@ vec4 at(int x, int y){ return texelFetch(uTex, (me + ivec2(x,y) + dim) % dim, 0)
     });
   }
 
-  window.KIT = { HEAD, FRAG, RANDOM, NOISE, LIT, TONE, FADE, BICUBIC, swap, push, plate, grid, polyline };
+  // ---------- Много мелких фигур из чисел JS. Координаты: y от −0,5 до 0,5, x — в тех же единицах ----------
+  // Список по 8 чисел на фигуру; send() отправляет его видеокарте
+  function figures(ctx, max) {
+    const h = Math.ceil(max / 256), a = new Float32Array(2048 * h), tex = ctx.data(512, h, a);
+    // Числа по одному, а не массивом: put вызывают тысячи раз за кадр
+    return { a, tex, max, put(i, p, q, r, s, t, u, v, w) { i *= 8; a[i] = p; a[i + 1] = q; a[i + 2] = r; a[i + 3] = s; a[i + 4] = t; a[i + 5] = u; a[i + 6] = v; a[i + 7] = w; }, send() { ctx.write(tex, a); return tex; } };
+  }
+  const CORNER = `uniform sampler2D uState; flat out vec4 vA, vB; out vec2 vAt;
+void place(vec2 p){ gl_Position = vec4(p*2.*vec2(uRes.y/uRes.x, 1.), 0., 1.); }
+vec2 fetch(){ int id = gl_VertexID/6, k = gl_VertexID % 6; ivec2 at = ivec2(id % 256*2, id/256); vA = texelFetch(uState, at, 0); vB = texelFetch(uState, at + ivec2(1,0), 0);
+  return vec2(k == 1 || k == 2 || k == 4 ? 1. : -1., k == 2 || k == 4 || k == 5 ? 1. : -1.); }
+`;
+  // Отрезки: [x, y, толщина, a], [x, y, толщина, b]. В body: dist — до оси, r — толщина здесь, way — доля пути, cover — закраска
+  const strokes = (body, wide = '1.') => [FRAG + NOISE + `flat in vec4 vA, vB; in vec2 vAt; flat in float vLen, vWide; void main(){
+  float way = clamp(vAt.x/max(vLen, 1e-6), 0., 1.), r = mix(vA.z, vB.z, way)*vWide, pix = 1./uRes.y, dist = length(vec2(vAt.x - clamp(vAt.x, 0., vLen), vAt.y)), cover = smoothstep(r + .8*pix, r - .8*pix, dist)*min(1., r/pix*1.4);
+  ${body} }`,
+  HEAD + CORNER + `flat out float vLen, vWide; void main(){ vec2 o = fetch(), d = vB.xy - vA.xy; vLen = length(d); d = vLen > 1e-6 ? d/vLen : vec2(1,0); vWide = ${wide};
+  float r = max(vA.z, vB.z)*vWide; if (r <= 0.) { gl_Position = vec4(9); return; } r += 1.5/uRes.y; vAt = vec2(o.x < 0. ? -r : vLen + r, o.y*r); place(vA.xy + d*vAt.x + vec2(-d.y, d.x)*vAt.y); }`];
+  // Квадраты: [x, y, угол, размер], [четыре своих числа]. move может менять p, turn и size
+  const sprites = (body, move = '', extra = '') => [FRAG + NOISE + `flat in vec4 vA, vB; in vec2 vAt; flat in float vPix; ${extra.replace(/\bout\b/g, 'in')} void main(){ vec2 u = vAt; float pix = vPix; ${body} }`,
+    HEAD + CORNER + `flat out float vPix; ${extra} void main(){ vec2 o = fetch(), p = vA.xy; float turn = vA.z, size = vA.w; ${move} vAt = o; vPix = 1./max(size*uRes.y, .01);
+  if (size <= 0.) gl_Position = vec4(9); else place(p + o.x*size*vec2(cos(turn), sin(turn)) + o.y*size*vec2(-sin(turn), cos(turn))); }`];
+
+  // Название ноты по частоте
+  const NOTES = ['до', 'до-диез', 'ре', 'ре-диез', 'ми', 'фа', 'фа-диез', 'соль', 'соль-диез', 'ля', 'ля-диез', 'си'];
+  const note = (hz) => NOTES[((Math.round(12 * Math.log2(hz / 440)) + 9) % 12 + 12) % 12];
+
+  window.KIT = { note, figures, strokes, sprites, HEAD, FRAG, RANDOM, NOISE, LIT, TONE, FADE, BICUBIC, swap, push, plate, grid, polyline };
 })();

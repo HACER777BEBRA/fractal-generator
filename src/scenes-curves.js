@@ -145,22 +145,56 @@
   });
 
   // --- Гармонограф: перо, которое качают четыре маятника --------------------------------------------------------
+  // Под музыку частоты маятников относятся как два главных тона. Расстройку тогда не добавляем: её приносит сам звук
+  const INTERVALS = [[1, 1, 'унисон'], [15, 16, 'малая секунда'], [8, 9, 'большая секунда'], [5, 6, 'малая терция'], [4, 5, 'большая терция'], [3, 4, 'кварта'], [32, 45, 'тритон'],
+    [2, 3, 'квинта'], [5, 8, 'малая секста'], [3, 5, 'большая секста'], [9, 16, 'малая септима'], [8, 15, 'большая септима'], [1, 2, 'октава']];
+  function pair(tones) {
+    const [main, ...rest] = tones.filter((x) => x.level > 0.15);
+    if (!main) return null;
+    const apart = (x) => Math.max(x.hz, main.hz) / Math.min(x.hz, main.hz);
+    const other = rest.find((x) => { const r = apart(x); return r < 1.5 || Math.abs(r / Math.round(r) - 1) > 0.012; }) || rest[0]; // кратная частота — чаще призвук той же ноты, а не вторая нота
+    if (!other) return { ratio: 1, low: main.hz, high: 0 };
+    let ratio = apart(other);
+    while (ratio > 2.06) ratio /= 2; // лишние октавы созвучия не меняют, а линии от них сливаются
+    return { ratio, low: Math.min(main.hz, other.hz), high: Math.max(main.hz, other.hz) };
+  }
+  function hearPair(p, t, audio) {
+    const dt = Math.min(0.1, Math.max(0, t - p.last)), h = p.heard, go = (from, to, time) => from + (to - from) * (1 - Math.exp(-dt / time));
+    p.last = t; p.sound = go(p.sound, audio.on ? 1 : 0, 0.4); p.loud = go(p.loud, audio.on ? Math.max(audio.bass, audio.mid) : 0, 0.15);
+    if (!audio.on) { h.now = null; return; }
+    const now = pair(audio.tones(6));
+    h.quiet = now ? 0 : h.quiet + dt;
+    if (h.quiet > 0.4) h.now = null; // в паузе остаётся последняя фигура
+    if (!now) return;
+    h.wait = Math.abs(now.ratio - h.next) < 0.02 ? h.wait + dt : 0; h.next = now.ratio;
+    if (h.wait > 0.08 || !h.ratio) { h.now = now; h.goal = now.ratio; } // случайный призвук не должен сбивать узор
+    h.ratio = h.ratio ? go(h.ratio, h.goal, Math.abs(h.goal - h.ratio) < 0.02 ? 0.35 : 0.12) : h.goal;
+  }
   polyline({
     id: 'harmonograph', name: 'Гармонограф', group: 'geometry', duration: 45, count: 9000,
     params(s) {
       const R = (a, b) => a + s.rand() * (b - a), list = [[2, 3], [3, 4], [1, 2], [3, 5], [1, 3], [4, 5], [2, 5]], [m, n] = list[s.knob('ratio', Math.floor(s.rand() * 7), list.map((x) => x.join(' : ')))], off = s.knob('off', 1);
-      return { s, m, n, f: [m + off * R(-0.012, 0.012), n, n + off * R(-0.012, 0.012), m], p: [0, 1, 2, 3].map(() => R(0, 6.28)), a: [R(0.55, 0.75), R(0.25, 0.4), R(0.55, 0.75), R(0.25, 0.4)], v: [R(-0.09, 0.09), R(-0.13, 0.13), R(-0.09, 0.09), R(-0.13, 0.13)] };
+      return { s, m, n, last: 0, sound: 0, loud: 0, heard: { ratio: 0, goal: 1, next: 0, wait: 0, quiet: 0, now: null }, f: [m + off * R(-0.012, 0.012), n, n + off * R(-0.012, 0.012), m], p: [0, 1, 2, 3].map(() => R(0, 6.28)), a: [R(0.55, 0.75), R(0.25, 0.4), R(0.55, 0.75), R(0.25, 0.4)], v: [R(-0.09, 0.09), R(-0.13, 0.13), R(-0.09, 0.09), R(-0.13, 0.13)] };
     },
-    fill(a, t, p, asp) {
-      const n = 9000, len = 330 / Math.max(p.m, p.n), shown = Math.min(1, 0.03 + t / 14) * n, phi = p.p.map((v, i) => v + p.v[i] * t);
+    fill(a, t, p, asp, audio) {
+      hearPair(p, t, audio);
+      const n = 9000, len = 330 / Math.max(p.m, p.n), mix = p.heard.ratio ? p.sound : 0, high = 330 / len, low = high / (p.heard.ratio || 1), f = p.f.map((v, i) => v + ((i % 3 ? high : low) - v) * mix);
+      const shown = Math.max(mix, Math.min(1, 0.03 + t / 14)) * n, size = 0.47 * (1 - 0.22 * mix * (1 - p.loud)), phi = p.p.map((v, i) => v + p.v[i] * t);
       for (let i = 0; i < n; i++) {
         const u = i / n * len, fall = Math.exp(-u * p.s.knob('fall', 1.5) / len);
-        a[i * 4] = 0.47 * Math.min(asp * 0.8, 1.5) * fall * (p.a[0] * Math.sin(p.f[0] * u + phi[0]) + p.a[1] * Math.sin(p.f[1] * u + phi[1]));
-        a[i * 4 + 1] = 0.47 * fall * (p.a[2] * Math.sin(p.f[2] * u + phi[2]) + p.a[3] * Math.sin(p.f[3] * u + phi[3]));
+        a[i * 4] = size * Math.min(asp * 0.8, 1.5) * fall * (p.a[0] * Math.sin(f[0] * u + phi[0]) + p.a[1] * Math.sin(f[1] * u + phi[1]));
+        a[i * 4 + 1] = size * fall * (p.a[2] * Math.sin(f[2] * u + phi[2]) + p.a[3] * Math.sin(f[3] * u + phi[3]));
         a[i * 4 + 2] = p.s.phase + 0.75 * i / n + t * 0.008; a[i * 4 + 3] = i < shown ? 0.0018 : 0;
       }
     },
-    facts: (p) => [`отношение частот ${p.m} : ${p.n}, чуть расстроенное`],
+    facts(p) {
+      if (p.sound < 0.5) return [`отношение частот ${p.m} : ${p.n}, чуть расстроенное`];
+      const now = p.heard.now, hz = (x) => `${KIT.note(x)} (${Math.round(x).toLocaleString('ru')} Гц)`;
+      if (!now) return ['Тишина: осталась последняя фигура'];
+      if (!now.high) return [`Звучит один тон: ${hz(now.low)}`];
+      const cents = (x) => 1200 * Math.log2(now.ratio / (x[1] / x[0])), best = INTERVALS.reduce((a, b) => (Math.abs(cents(b)) < Math.abs(cents(a)) ? b : a)), off = Math.round(Math.abs(cents(best)));
+      return [`Два главных тона: ${hz(now.low)} и ${hz(now.high)}`, `Созвучие: ${best[2]}, ${best[0]} : ${best[1]}`, off < 4 ? 'Интервал чистый' : `Отличие от чистого: ${off} % полутона`];
+    },
   });
 
   // --- Отображение Гумовского — Миры ------------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Генератор фракталов</title>
 <style>
   :root { --glass: rgba(9, 10, 16, .78); --line: rgba(255, 255, 255, .13); --dim: rgba(255, 255, 255, .7); color-scheme: dark; }
@@ -11,6 +11,9 @@
   body.clean > :not(#view, #toast, #error) { display: none; }
   [hidden] { display: none !important; }
   canvas { display: block; width: 100vw; height: 100vh; }
+  body.turnable canvas { touch-action: none; }
+  body.turnable:not(.idle, .clean) canvas { cursor: grab; }
+  body.turnable.turning:not(.idle, .clean) canvas { cursor: grabbing; }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
   button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   ul { margin: 0; padding: 0; list-style: none; }
@@ -20,15 +23,18 @@
   #caption-name { font-size: 20px; line-height: 1.35; }
   #caption-note { font-size: 14px; color: var(--dim); font-variant-numeric: tabular-nums; }
   body.info #caption { opacity: 0; }
+  #stats { position: fixed; right: max(20px, env(safe-area-inset-right)); top: max(18px, env(safe-area-inset-top)); pointer-events: none; text-align: right; white-space: pre-line; font-size: 12px; line-height: 1.45; padding: 6px 10px; border-radius: 8px; background: rgba(9, 10, 16, .55); font-variant-numeric: tabular-nums; }
 
   #dock { position: fixed; left: 0; right: 0; bottom: 0; max-height: calc(100vh - 20px); display: flex; flex-direction: column; pointer-events: none; }
   #dock > * { pointer-events: auto; }
   #bar, #panel { flex: none; }
   #bar { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin: 0 20px 18px; padding: 4px; border-radius: 10px; background: var(--glass); transition: opacity .4s; }
-  body.idle #bar { opacity: 0; pointer-events: none; }
-  #bar button { padding: 6px 12px; border-radius: 7px; font-size: 14px; }
-  #bar button:hover { background: rgba(255, 255, 255, .13); }
-  #bar button[aria-pressed="true"], #bar button[aria-expanded="true"] { background: #fff; color: #0a0b12; }
+  body.idle :is(#bar, #stops) { opacity: 0; pointer-events: none; }
+  #stops { flex: none; align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin: 0 20px 8px; padding: 4px; border-radius: 10px; background: var(--glass); transition: opacity .4s; }
+  #stops[hidden] { display: none; }
+  :is(#bar, #stops) button { padding: 6px 12px; border-radius: 7px; font-size: 14px; }
+  :is(#bar, #stops) button:hover { background: rgba(255, 255, 255, .13); }
+  :is(#bar, #stops) button[aria-pressed="true"], #bar button[aria-expanded="true"] { background: #fff; color: #0a0b12; }
 
   #panel { display: grid; grid-template-rows: 0fr; background: var(--glass); backdrop-filter: blur(14px); transition: grid-template-rows .45s cubic-bezier(.2, .7, .2, 1); }
   #panel.on { grid-template-rows: 1fr; }
@@ -37,6 +43,7 @@
   #info-name { margin: 0; font-size: 23px; line-height: 1.25; font-weight: 600; text-wrap: balance; }
   #info-group { color: var(--dim); font-size: 14px; margin-bottom: 8px; }
   #info-text { margin: 0; max-width: 62ch; }
+  #info-music, #info-turn { margin: 8px 0 0; max-width: 62ch; color: var(--dim); font-size: 14px; }
   #info-rule { margin-top: 8px; font-family: "Cambria Math", Cambria, Georgia, serif; font-size: 17px; overflow-wrap: anywhere; }
   .cols h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--dim); }
   .cols li + li { margin-top: 7px; }
@@ -109,7 +116,10 @@
   #b-setup { width: 100%; padding: 12px 20px; text-align: left; font-size: 14px; }
   #setup { max-height: 52vh; overflow: auto; padding: 4px 20px 18px; font-size: 14px; }
   #setup > div, #setup > label { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 36px; }
+  #setup > .tall { display: block; padding: 4px 0 6px; }
   .pick { display: flex; gap: 2px; }
+  .tall .pick { margin-top: 5px; }
+  .tall .pick button { flex: 1; background: rgba(255, 255, 255, .07); }
   .pick button { padding: 3px 9px; border-radius: 6px; color: var(--dim); font-variant-numeric: tabular-nums; }
   .pick button:hover { background: rgba(255, 255, 255, .13); }
   .pick button[aria-pressed="true"] { background: #fff; color: #0a0b12; }
@@ -120,16 +130,44 @@
 
   #toast { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 48px); box-sizing: border-box; padding: 8px 16px; border-radius: 8px; background: var(--glass); opacity: 0; transition: opacity .3s; pointer-events: none; }
   #toast.on { opacity: 1; }
-  #error { position: fixed; inset: 0; margin: auto; height: 3em; width: 80%; color: #ddd; text-align: center; font-size: 18px; }
+  #error { position: fixed; inset: 0; margin: auto; height: fit-content; max-height: 80vh; overflow: auto; width: min(640px, 86%); color: #ddd; text-align: center; font-size: 18px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+  #error.report { box-sizing: border-box; padding: 18px 20px; border-radius: 12px; background: rgba(9, 10, 16, .94); border: 1px solid var(--line); text-align: left; font-size: 14px; }
+  body.starting :is(#dock, #b-menu) { display: none; }
   #error:empty { display: none; }
   @media (max-width: 760px) { body.menu #dock { display: none; } }
   @media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); max-height: 55vh; } #caption { bottom: 76px; } }
+  /* Телефон и планшет: кнопки под палец, отступы от выреза камеры, наведения мышью нет */
+  @media (pointer: coarse) {
+    canvas { height: 100dvh; touch-action: manipulation; }
+    button { -webkit-tap-highlight-color: transparent; }
+    #dock { max-height: calc(100dvh - 20px); }
+    #bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); align-self: stretch; margin: 0 max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+    #bar button { min-height: 44px; padding: 6px 4px; }
+    #stops { align-self: stretch; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; margin: 0 max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left)); }
+    #stops button { flex: none; min-height: 44px; }
+    .sheet, #tune { align-self: center; margin: 0 10px 8px; width: min(560px, calc(100vw - 20px)); }
+    #tune .row { min-height: 42px; }
+    #colors { gap: 6px; }
+    #colors button { height: 30px; }
+    #dice, #reset, #b-setup, .pick button { min-height: 44px; }
+    .pick button { min-width: 44px; }
+    #groups label { min-height: 40px; }
+    #seed, #find { font-size: 16px; }
+    .card .drop { width: 40px; height: 40px; opacity: 1; }
+    #b-menu { left: max(14px, env(safe-area-inset-left)); top: max(14px, env(safe-area-inset-top)); min-height: 44px; }
+    #menu { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); }
+    #b-close { width: 44px; height: 44px; }
+    #toast { top: max(24px, env(safe-area-inset-top)); }
+    #caption { left: max(20px, env(safe-area-inset-left)); right: 20px; bottom: max(24px, env(safe-area-inset-bottom)); transition-duration: .4s; }
+    body:not(.idle) #caption { opacity: 0; }
+  }
   @media (prefers-reduced-motion: reduce) { #panel, #bar, #caption, #menu, #dock, #b-menu { transition: none; } }
 </style>
 </head>
-<body>
+<body class="starting">
 <canvas id="view"></canvas>
 <div id="caption"><div id="caption-name"></div><div id="caption-note"></div></div>
+<div id="stats" hidden></div>
 
 <button id="b-menu" aria-expanded="false" aria-controls="menu" title="Клавиша /">Меню</button>
 <aside id="menu" aria-label="Меню" inert>
@@ -138,10 +176,17 @@
   <footer>
     <button id="b-setup" aria-expanded="false" aria-controls="setup">Настройки</button>
     <div id="setup" hidden>
-      <div>Чёткость<span class="pick" data-key="scale"><button data-value="0.5">50 %</button><button data-value="0.75">75 %</button><button data-value="1">100 %</button></span></div>
+      <h3>Графика</h3>
+      <div class="tall">Качество изображения<span class="pick" data-key="scale"><button data-value="0.5">Низкое</button><button data-value="0.75">Среднее</button><button data-value="1">Высокое</button></span></div>
+      <div class="tall">Качество шейдеров<span class="pick" data-key="detail"><button data-value="0.6">Низкое</button><button data-value="1">Среднее</button><button data-value="1.5">Высокое</button></span></div>
+      <div class="tall">Количество точек в потоках<span class="pick" data-key="points"><button data-value="0.5">×0,5</button><button data-value="1">×1</button><button data-value="2">×2</button><button data-value="4">×4</button></span></div>
+      <div class="tall">Свечение<span class="pick" data-key="glow"><button data-value="0">Нет</button><button data-value="0.5">Слабое</button><button data-value="1">Обычное</button><button data-value="1.8">Сильное</button></span></div>
       <div>Кадров в секунду<span class="pick" data-key="fps"><button data-value="30">30</button><button data-value="60">60</button><button data-value="0">Все</button></span></div>
+      <label title="Если видеокарта не успевает, картинка станет мягче, но останется плавной">Снижать чёткость ради плавности<input type="checkbox" id="auto"></label>
+      <h3>Показ</h3>
       <div>Приближение<span class="pick" data-key="speed"><button data-value="0.5">×0,5</button><button data-value="1">×1</button><button data-value="2">×2</button></span></div>
       <label>Повторять эту сцену<input type="checkbox" id="stay"></label>
+      <label>Отладочная информация<input type="checkbox" id="stats-on"></label>
       <h3>Что показывать</h3>
       <div id="groups"></div>
     </div>
@@ -174,6 +219,7 @@
   </div>
   <input type="file" id="m-input" accept="audio/*,video/*" hidden>
 </section>
+  <div id="stops" role="group" aria-label="Куда лететь" hidden></div>
   <div id="bar">
     <button id="b-info" aria-pressed="false" title="Клавиша I">Что это?</button>
     <button id="b-save" title="Клавиша S">Сохранить</button>
@@ -187,7 +233,7 @@
     <button id="b-full" title="Клавиша F">Во весь экран</button>
   </div>
   <section id="panel" aria-label="О картинке" inert><div><div class="cols">
-    <div><h1 id="info-name"></h1><div id="info-group"></div><p id="info-text"></p><div id="info-rule"></div></div>
+    <div><h1 id="info-name"></h1><div id="info-group"></div><p id="info-text"></p><div id="info-rule"></div><p id="info-music"></p><p id="info-turn">Сцену можно повернуть: потяните её мышью или пальцем.</p></div>
     <div><h2>Интересное</h2><ul id="info-facts"></ul></div>
     <div id="now"><h2>Сейчас на экране</h2><ul id="info-live"></ul></div>
   </div></div></section>
@@ -195,9 +241,11 @@
 
 <div id="toast" role="status"></div>
 <div id="error"></div>
+<script src="src/report.js"></script>
 <script src="src/fractals.js"></script>
 <script src="src/shaders.js"></script>
 <script src="src/kit.js"></script>
+<script src="src/dream-kit.js"></script>
 <script src="src/scenes-noise.js"></script>
 <script src="src/scenes-flow.js"></script>
 <script src="src/scenes-life.js"></script>
@@ -208,10 +256,20 @@
 <script src="src/scenes-cells.js"></script>
 <script src="src/scenes-automata.js"></script>
 <script src="src/scenes-rules.js"></script>
+<script src="src/scenes-growth.js"></script>
+<script src="src/scenes-society.js"></script>
 <script src="src/scenes-worlds.js"></script>
 <script src="src/scenes-curves.js"></script>
 <script src="src/scenes-micro.js"></script>
+<script src="src/scenes-cell.js"></script>
 <script src="src/scenes-city.js"></script>
+<script src="src/scenes-script.js"></script>
+<script src="src/scenes-ebru.js"></script>
+<script src="src/scenes-ferro.js"></script>
+<script src="src/scenes-dream-layers.js"></script>
+<script src="src/scenes-dream-sines.js"></script>
+<script src="src/scenes-dream-skips.js"></script>
+<script src="src/scenes-dream-loop.js"></script>
 <script src="src/info.js"></script>
 <script src="src/knobs.js"></script>
 <script src="src/engine.js"></script>

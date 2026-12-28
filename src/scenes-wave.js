@@ -3,20 +3,55 @@
   'use strict';
   const { HEAD, FRAG, NOISE, LIT, BICUBIC, swap } = KIT;
 
-  // Фигуры Хладни: песчинки прыгают там, где пластина дрожит, и замирают в узлах
+  // Фигуры Хладни: песчинки прыгают там, где пластина дрожит, и замирают в узлах.
+  // Без музыки фигуры сменяются сами, с музыкой каждую вызывает звучащий тон.
+  // Собственная частота фигуры m × n растёт как m² + n², поэтому низкий звук даёт простой узор, высокий — сложный
+  const FIGURES = [];
+  for (let n = 2; n <= 14; n++) for (let m = 1; m < n; m++) FIGURES.push({ m, n, k: m * m + n * n });
+  function listen(p, t, audio, s) {
+    const step = 1 / 60, tones = audio.tones(), fine = s.knob('uModes', 5) / 5;
+    p.uSound += ((audio.on ? 1 : 0) - p.uSound) * step / 0.4;
+    p.uLoud = tones.length ? Math.max(audio.bass, audio.mid) : 0;
+    p.main = tones[0];
+    if (!tones.length) return; // в паузе песок лежит, как лежал
+    const want = new Map();
+    for (const { hz, level } of tones) {
+      const k = hz / 12 * fine, f = FIGURES.reduce((a, b) => (Math.abs(b.k - k) < Math.abs(a.k - k) ? b : a));
+      want.set(f, Math.max(want.get(f) || 0, level * level)); // квадрат: главный тон должен быть виден, а не тонуть в смеси
+    }
+    for (const f of want.keys()) if (!p.heard.has(f)) p.heard.set(f, 0);
+    for (const [f, w] of p.heard) { // песку нужно время, чтобы перебежать: на каждый призвук он бы только рассыпался
+      const to = want.get(f) || 0, now = w + (to - w) * step / (to > w ? 0.1 : 0.2);
+      if (now < 0.004 && !to) p.heard.delete(f); else p.heard.set(f, now);
+    }
+    const best = [...p.heard].sort((a, b) => b[1] - a[1]).slice(0, 4), sum = best.reduce((a, b) => a + b[1], 0) || 1;
+    p.uTones.vec3.fill(0); best.forEach(([f, w], i) => p.uTones.vec3.set([f.m, f.n, w / sum], i * 3));
+  }
   const PLATE = `
+    uniform vec3 uTones[4]; uniform float uSound, uLoud;
     vec2 mode(float k){ vec2 r = fract(sin(vec2(k*12.9 + uSeed.x, k*78.2 + uSeed.y))*vec2(4375.85, 2317.13)); return 2. + floor(r*vec2(uModes, uModes + 1.)) + vec2(0., 1.); }
     float shape(vec2 p, vec2 m){ const float P = 3.14159265; if (m.x == m.y) m.y += 2.;
       return cos(m.x*P*p.x)*cos(m.y*P*p.y) - cos(m.y*P*p.x)*cos(m.x*P*p.y); }
-    float plate(vec2 p){ float t = uTime/9., k = floor(t), f = smoothstep(.72, 1., t - k); return mix(shape(p + .5, mode(k)), shape(p + .5, mode(k + 1.)), f); }`;
+    float tones(vec2 p){ float a = 0.; for (int i = 0; i < 4; i++) if (uTones[i].z > 0.) a += uTones[i].z*shape(p + .5, uTones[i].xy); return a; }
+    float still(vec2 p){ float t = uTime/9., k = floor(t), f = smoothstep(.72, 1., t - k); return mix(shape(p + .5, mode(k)), shape(p + .5, mode(k + 1.)), f); }
+    float plate(vec2 p){ return uSound < .01 ? still(p) : uSound > .99 ? tones(p) : mix(still(p), tones(p), uSound); }`;
   KIT.particles({
     id: 'chladni', name: 'Фигуры Хладни', group: 'wave', duration: 54, keep: 0.93, gain: 1.2, gamma: 1.15, bright: 1.7, count: [640, 512], warmup: 200,
-    lib: PLATE,
+    lib: PLATE, tick: listen,
+    params: () => ({ uSound: 0, uLoud: 0, uTones: { vec3: new Float32Array(12) }, heard: new Map(), main: null }),
+    facts: (p) => {
+      if (p.uSound < 0.5) return [];
+      if (!p.main) return ['Тишина: песок лежит'];
+      const [m, n] = p.uTones.vec3;
+      return [`Громче всего звучит ${KIT.note(p.main.hz)}: ${Math.round(p.main.hz).toLocaleString('ru')} Гц`, `Главная фигура: ${m} × ${n}`];
+    },
     update: `uniform float uAspect;
       void main(){ vec4 s = SELF; seedRandom();
         if ((uTime == 0. && uFrame < 2.) || rnd() < .002) s.xy = vec2((rnd() - .5)*uAspect, rnd() - .5)*1.02;
         float a = plate(s.xy), e = .002; vec2 g = vec2(plate(s.xy + vec2(e,0)) - a, plate(s.xy + vec2(0,e)) - a)/e;
-        s.xy += disc()*(abs(a)*uShake*(1. + 1.5*uBass) + .0006) - g*a*.000025; s.z = a; s.w = length(g);
+        s.xy += disc()*(abs(a)*uShake*mix(1., .1 + .5*uLoud, uSound) + .0006) - g*a*.000025;
+        vec2 run = g*a/(dot(g, g) + 4.)*.1*uSound*uLoud; s.xy -= run*min(1., .008/max(length(run), 1e-6)); // под музыку песок сам бежит к линиям, иначе не успеет за нотами
+        s.z = a; s.w = length(g);
         outColor = s; }`,
     place: 'void place(vec4 s, out vec2 p, out vec3 c){ p = s.xy; c = bright(uPhase + .35*abs(s.z) + .012*s.w + .1*p.x + uTime*.005); }',
   });
