@@ -4,9 +4,10 @@
 // Координаты — в единицах разметки, в каждой единице K×K точек.
 (function () {
   'use strict';
-  const { FRAG, sprites, figures, push } = KIT, { ROWS, COLS, TIME, LEAP, DT } = GARDEN, { K, SIZE, FOOT, LOOPS, list } = GARDEN_ART, UNIT = SIZE / K;
+  const { FRAG, sprites, figures, push } = KIT, { ROWS, COLS, TIME, LEAP, DT } = GARDEN, { K, SIZE, FOOT, LOOPS, list } = GARDEN_ART, UNIT = SIZE / K, { trap: TRAP, puff: PUFF } = Object.fromEntries(GARDEN.KINDS.flat().map((k) => [k.id, k]));
   const LEVELS = ['с нуля', 'немного умные', 'уже неплохи', 'отлично играют'], RATES = [0.05, 0.02, 0.015, 0.01]; // чем лучше сеть, тем осторожнее её менять
-  const EVERY = 6, LESSONS = 150, FPS = 12, CW = 58, CH = 50, ACROSS = 16, NAMES = Object.fromEntries(list); // такт игры — раз в 6 шагов сцены; тактов школы на шаг; кадров рисованной анимации в секунду; клетка поля
+  const EVERY = 6, LESSONS = 75, FPS = 12, CW = 58, CH = 50, ACROSS = 16, NAMES = Object.fromEntries(list); // такт игры — раз в 6 шагов сцены; тактов школы на шаг; кадров рисованной анимации в секунду; клетка поля
+  const BLAST = Math.ceil(PUFF.blast * CW); // облако спор — ровно там, где взрыв ранит
   const WIDE = 566, HIGH = 312, SKY = 56, ru = (n) => Math.round(n).toLocaleString('ru');
   // Где в общей текстуре лежат кадры каждого бойца
   const JOBS = [], START = {};
@@ -26,6 +27,9 @@
     const f = START[id], turn = (l) => l.first + (l.time ? Math.floor(t / l.time % 1 * l.n) : 0); let i = turn(f[0]), lift = 0;
     if (id === 'spit' && t % 1 * FPS < 3) i = f[1].first + Math.floor(t % 1 * FPS); // показываем выстрел
     if (id === 'shelf') i = turn(f[Math.min(3, Math.floor(t / 1.6 % 5))]); // от целого к раненому
+    if (id === 'beam' && t % 1.2 * FPS < 3) i = f[1].first + Math.floor(t % 1.2 * FPS);
+    if ((id === 'trap' || id === 'weld') && t % 5 > 2.5) i = turn(f[1]); // захлопнута, чинит
+    if (id === 'puff' && t % 6 < 2.4) i = turn(f[1 + Math.floor(t % 6 / 0.8)]); // созревает
     if (id === 'hopper' && t % 3 < LEAP) { i = f[1].first; lift = Math.sin(Math.PI * (t % 3) / LEAP) * 14; }
     return { pixels: picture(i), lift };
   };
@@ -88,11 +92,14 @@
       if (bound && v.y > 47. && v.y < 62.) { float wide = 1. - pow(abs(v.x - 32.)/17., 2.), w = 57.5 - 2.6*wide*sin(v.x*.5 + float(id)), z = 56.5 - 3.4*wide*sin(v.x*.31 + 2.); if (wide > 0. && (abs(v.y - w) < .8 || abs(v.y - z) < .7)) o = vec4(v.y < w || (p.x & 7) < 2 ? vec3(.7, .84, .42) : vec3(.33, .5, .25), 1.); }
       if (vB.z < .995 && v.y > 61. && v.x > 18. && v.x < 46.) o = v.y < 62. || v.y > 63. || v.x < 19. || v.x > 45. ? vec4(.06, .08, .11, 1.) : vec4((v.x - 19.)/26. < vB.z ? (vB.z > .5 ? vec3(.62, .78, .4) : vB.z > .25 ? vec3(.9, .68, .3) : vec3(.86, .36, .26)) : vec3(.17, .2, .23), 1.);
       outColor = o;`)),
-    // Мелочь: vB.x — что это (0 семя, 1 брызги, 2 обломки и листья, 3 рамка замысла), vB.y — возраст 0–1, vB.z — своё число, vB.w — сторона
+    // Мелочь: vB.x — что это (0 семя, 1 брызги, 2 обломки и листья, 3 рамка замысла, 4 заряд лучемёта, 5 споры, 6 крестик починки или лечения), vB.y — возраст 0–1, vB.z — своё число, vB.w — сторона
     bits: withPixel(sprites(`ivec2 p = ivec2(floor(u*vec2(1., -1.)*32.)); int kind = int(vB.x + .5); float t = vB.y; vec3 c = vec3(0.); float a = 0.; bool robot = vB.w > .5;
       if (kind == 0) { vec2 q = floor(u*vec2(1., -1.)*64.) + .5; float d = length(q/vec2(6., 3.6)); if (d < 1.) { a = 1.; c = d > .72 ? vec3(.5, .33, .12) : q.y < -.6 && q.x > -2. ? vec3(1., .96, .75) : q.y > 1. ? vec3(.8, .6, .2) : vec3(.94, .8, .33); } else if (q.x < -4. && q.x > -20. && abs(q.y) < 1. + (q.x + 20.)*.08) { a = .15 + (q.x + 20.)*.03; c = vec3(.85, .66, .24); } }
       else if (kind < 3) for (int i = 0; i < (kind == 1 ? 6 : 26); i++) { float h = hash(i, int(vB.z)), g = hash(i + 40, int(vB.z)), w = h*6.2832, far = (kind == 1 ? 9. : 26.)*(.3 + g)*(1. - (1. - t)*(1. - t)); ivec2 at = ivec2(vec2(cos(w), sin(w)*.8 - (kind == 2 ? .5 : 0.))*far + vec2(0., t*t*(kind == 2 ? 24. : 5.))); ivec2 d = p - at; int big = kind == 2 && i < 12 ? 3 : 2; if (d.x < 0 || d.y < 0 || d.x >= big || d.y >= big || g < t - .25) continue;
         a = 1.; c = kind == 1 ? (i < 3 ? vec3(1., .94, .7) : vec3(.95, .68, .28)) : robot ? (i % 3 == 0 ? vec3(.93, .55, .24) : i % 3 == 1 ? vec3(.55, .63, .7) : vec3(.2, .24, .31)) : (i % 3 == 0 ? vec3(.68, .82, .36) : i % 3 == 1 ? vec3(.3, .54, .27) : vec3(.46, .33, .24)); }
+      else if (kind == 4) { vec2 q = floor(u*vec2(1., -1.)*64.) + .5; float d = length(q/vec2(9., 3.)); if (d < 1.) { a = 1.; c = d < .5 ? vec3(.96, 1., 1.) : vec3(.45, .74, 1.); } else if (q.x > 6. && q.x < 26. && abs(q.y) < 1. + (26. - q.x)*.06) { a = .1 + (26. - q.x)*.03; c = vec3(.3, .52, .95); } }
+      else if (kind == 5) { vec2 q = floor(u*vec2(1., -1.)*${BLAST}.); float grow = 1. - (1. - t)*(1. - t), d = length(q*vec2(1., 1.1))/${BLAST}., n = soft(q.x*.09 + vB.z, q.y*.09 + t*2.)*.65 + soft(q.x*.3, q.y*.3 + vB.z)*.35, edge = grow*(.55 + .42*n); if (d < edge && n > t*.95 - .15 && hash(ivec2(q)) > t*t*.8) { a = .92; float v = floor((n*.7 + (1. - d/edge)*.25 + .1*float((int(q.x) + int(q.y)) & 1))*5.)/5.; c = mix(vec3(.38, .3, .27), vec3(.98, .92, .74), clamp(v*1.25, 0., 1.)); } }
+      else if (kind == 6) { ivec2 q = abs(p + ivec2(0, int(t*14.))); if (max(q.x, q.y) < 5 && min(q.x, q.y) < 2) { a = 1. - t*.6; c = robot ? vec3(.62, .85, 1.) : vec3(.72, 1., .62); } }
       else { ivec2 q = abs(p); if (max(q.x, q.y) < 28 && (q.x > 25 || q.y > 25) && q.x > 15 && q.y > 15) { a = .85; c = robot ? vec3(1., .72, .42) : vec3(.75, .95, .5); } }
       outColor = vec4(c, 1.)*a;`)),
     text: [FRAG + `uniform sampler2D uText; uniform float uTop; void main(){ ivec2 p = ivec2(int(gl_FragCoord.x), int(uRes.y) - 1 - int(gl_FragCoord.y)) - ivec2(0, int(uTop)*${K}); if (p.y < 0) discard; p /= ${K}; ivec2 n = textureSize(uText, 0); if (p.y < 0 || p.y >= n.y || p.x >= n.x) discard; vec4 c = texelFetch(uText, p, 0); outColor = vec4(c.rgb, 1.)*c.a; }`],
@@ -130,6 +137,10 @@
     function frameOf(u, now, t) {
       const f = START[u.k.id], own = t + u.id * 0.37; if (G.over && G.over.win === GARDEN.PLANTS && u.side) return loop(f[0], u.id * 0.37); // дождь замкнул роботов
       if (u.k.id === 'spit') { const k = (now - u.shot) * DT * FPS; if (k >= 0 && k < 3) return f[1].first + Math.floor(k); }
+      if (u.k.id === 'beam') { const k = (now - u.shot) * DT * FPS; if (k >= 0 && k < 3) return f[1].first + Math.floor(k); }
+      if (u.k.id === 'trap' && (now - u.shot) * DT < TRAP.every) return loop(f[1], own); // переваривает
+      if (u.k.id === 'puff') { const ripe = (now - u.born) * DT / PUFF.ripe; if (ripe < 1) return loop(f[1 + Math.max(0, Math.floor(ripe * 3))], own); }
+      if (u.k.id === 'weld' && now - u.works < 3) return loop(f[1], own);
       if (u.k.id === 'shelf') return loop(f[Math.min(3, Math.floor((1 - u.hp / u.k.hp) * 4))], own);
       if (u.k.id === 'hopper' && u.leap > 0) return f[1].first;
       return loop(f[0], u.slow ? own * 0.6 : own);
@@ -159,9 +170,9 @@
         // Замысел сети: полупрозрачный боец и рамка там, где она хочет его поставить
         if (!G.over) G.plan.forEach((p, side) => { if (!p || p.col < 0) return; const x = X(Math.min(COLS - 0.5, p.col + 0.5)), y = Y(p.row); put(bits, m++, x, from[1] + (p.row + 0.5) * CH, 32, 3, 0, 0, side); put(units, n++, x, y - FOOT + UNIT / 2, UNIT / 2, START[GARDEN.KINDS[side][p.kind].id][0].first, 0, side ? -2 : -1, 0); });
         const order = [...G.units].sort((a, b) => a.row - b.row || a.side - b.side || a.id - b.id);
-        for (const u of order) { if (n > 250) break; const up = u.leap > 0 ? Math.sin(Math.PI * Math.min(1, Math.max(0, 1 - (u.leap - part * DT) / LEAP))) * 22 * K : 0, shake = u.eats ? (Math.floor(now * 1.2) % 2) * 2 : 0, x = u.px + (u.x - u.px) * (G.over ? 1 : part); put(units, n++, X(x) - shake, Y(u.row) - FOOT + UNIT / 2, UNIT / 2, frameOf(u, now, t), Math.max(0, 1 - (now - u.hurt) / 2) * (u.side ? 1 : 0.35) + (u.slow && u.leap <= 0 ? 2 : 0), Math.max(0, u.hp / u.k.hp), up); }
-        for (const q of G.seeds) if (m < 180) put(bits, m++, X(mix(q.px, q.x)), Y(q.row) - 31, 32, 0, 0, 0, 0);
-        for (const e of G.events) { const age = (now - e.at) / (e.what === 'hit' ? 3 : 9); if (age < 1 && m < 250 && e.what !== 'leap') put(bits, m++, X(e.x), Y(e.row) - (e.what === 'hit' ? 31 : 22), 32, e.what === 'hit' ? 1 : 2, Math.floor(age * 6) / 6, e.at % 997, e.side); }
+        for (const u of order) { if (n > 250) break; const up = u.leap > 0 ? Math.sin(Math.PI * Math.min(1, Math.max(0, 1 - (u.leap - part * DT) / LEAP))) * 22 * K : 0, shake = u.eats ? (Math.floor(now * 1.2) % 2) * 2 : 0, x = u.px + (u.x - u.px) * (G.over ? 1 : part); put(units, n++, X(x) - shake, Y(u.row) - FOOT + UNIT / 2, UNIT / 2, frameOf(u, now, t), Math.max(0, 1 - (now - u.hurt) / 2) * (u.side ? 1 : 0.35) + (u.slow && u.leap <= 0 ? 2 : 0), Math.max(0, u.hp / u.k.hp), up); if (now - u.mended < 3 && m < 120) put(bits, m++, X(x) + 15, Y(u.row) - 34, 32, 6, (now * DT + u.id * 0.37) % 1, 0, u.side); }
+        for (const q of G.seeds) if (m < 180) put(bits, m++, X(mix(q.px, q.x)), Y(q.row) - 31, 32, q.bolt ? 4 : 0, 0, 0, q.bolt ? 1 : 0);
+        for (const e of G.events) { if (e.what === 'burst') { if (m < 250) put(bits, m++, X(e.x), Y(e.row) - 20, BLAST, 5, Math.min(1, Math.max(0, now - e.at) / 12), e.at % 97, 0); continue; } const age = (now - e.at) / (e.what === 'hit' ? 3 : 9); if (age < 1 && m < 250 && e.what !== 'leap') put(bits, m++, X(e.x), Y(e.row) - (e.what === 'hit' ? 31 : 22), 32, e.what === 'hit' ? 1 : 2, Math.floor(age * 6) / 6, e.at % 997, e.side); }
         if (loaded) ctx.run('unit', small, {}, { uState: units.send(), uAtlas: atlas }, { blend: 'over', tris: n * 6 });
         ctx.run('bits', small, {}, { uState: bits.send() }, { blend: 'over', tris: m * 6 });
         ctx.run('text', small, { uTop: Math.max(2, from[1] - SKY + 2) }, { uText: text }, { blend: 'over' });

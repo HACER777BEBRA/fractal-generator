@@ -13,7 +13,7 @@ mkdirSync(out, { recursive: true });
 
 const SHOOT = `window.shoot = (id) => {
   const small = (c, w, h) => { const o = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = o.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, w, h); return [o, g]; };
-  const AT = { 'dream-loop': 0.3, 'dream-skips': 0.3, 'dream-sines': 0.3, ebru: 0.9, ferrofluid: 0.7, script: 0.8, margolus: 0.065, crystal: 0.27, maze: 0.75, cracks: 0.34, ivy: 0.62, roots: 0.45, coral: 0.6, 'living-cell': 0.71, hide: 0.15, garden: 0.42 }, TRIES = { 'lightning-storm': 8, crystal: 4, lenia: 4, langton: 4 }; // где искать лучший кадр и сколько раз
+  const AT = { 'dream-loop': 0.3, 'dream-skips': 0.3, 'dream-sines': 0.3, ebru: 0.9, ferrofluid: 0.7, script: 0.8, margolus: 0.065, crystal: 0.27, maze: 0.75, cracks: 0.34, ivy: 0.62, roots: 0.45, coral: 0.6, 'living-cell': 0.71, hide: 0.15, garden: 0.42, neurotale: 0.06, 'coal-flight': 0.3 }, TRIES = { 'lightning-storm': 8, crystal: 4, lenia: 4, langton: 4 }; // где искать лучший кадр и сколько раз
   let best = null, top = -1e9; const sim = SCENES.some((x) => x.id === id);
   for (let k = 0; k < (TRIES[id] || 2); k++) {
     const [o] = small(debugShow(id, AT[id] || (sim ? 0.55 : 0.4), 24, 1, true).canvas, 304, 171), d = small(o, 48, 27)[1].getImageData(0, 0, 48, 27).data;

@@ -25,4 +25,12 @@
 `node tools/build-apk.mjs` собирает `dist/FractalGenerator.apk` для Android 8 и новее. Нужны JDK и Android SDK: `build-tools` 35.0.0 и `platforms/android-35` в папке `Android/Sdk` пользователя или в `ANDROID_HOME`.
 Страница лежит внутри, интернет приложению не нужен, и разрешения на него нет. Кнопки появляются, если коснуться экрана.
 Ключ подписи создаётся при первой сборке: `Android/fractal-generator.jks` в папке пользователя. Сохраните его: без него новая версия не установится поверх старой.
-Перед выпуском новой версии увеличьте `versionCode` в `tools/android/AndroidManifest.xml`.
+Перед выпуском новой версии увеличьте `versionCode` и поменяйте `versionName` в `tools/android/AndroidManifest.xml`.
+
+## Сборка .zip
+
+Архив для релиза собирается из последнего коммита, незакоммиченные правки в него не попадут:
+
+```powershell
+git archive --format=zip --prefix=FractalGenerator/ -o dist/FractalGenerator.zip HEAD index.html start.bat src previews
+```

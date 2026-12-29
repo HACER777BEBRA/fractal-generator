@@ -1,11 +1,11 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><title>Нейронки против растений: эскиз</title>
-<style>body{margin:0;background:#1b2024;color:#d5d6cb;font:15px system-ui,sans-serif}main{width:1200px;margin:auto;padding:20px 0}h1{font-size:20px;margin:0 0 12px}canvas{display:block;image-rendering:pixelated}.hud,.names{display:flex;justify-content:space-between;padding:8px 4px}.names span{width:300px;text-align:center}.p{color:#a9c46a}.r{color:#e6a064}</style>
+<style>body{margin:0;background:#1b2024;color:#d5d6cb;font:15px system-ui,sans-serif}main{width:1200px;margin:auto;padding:20px 0}h1{font-size:20px;margin:0 0 12px}canvas{display:block;image-rendering:pixelated}.hud,.names{display:flex;justify-content:space-between;padding:8px 4px}.names{flex-wrap:wrap}.names span{width:300px;text-align:center}.p{color:#a9c46a}.r{color:#e6a064}</style>
 <main><h1>Нейронки против растений: эскиз</h1><div class="hud"><b class="p">Роса 175</b><span>до дождя 1:24</span><b class="r">Заряд 125</b></div>
-<canvas id="field" width="1200" height="624" style="width:1200px;height:624px"></canvas><canvas id="sheet" width="1200" height="608" style="width:1200px;height:608px;margin-top:16px"></canvas>
-<div class="names"><span class="p">Росянка</span><span class="p">Огурец</span><span class="p">Баобаб</span><span class="p">Вьюнок</span></div><div class="names"><span class="r">Динамо</span><span class="r">Жестянка</span><span class="r">Каток</span><span class="r">Прыгун</span></div></main>
+<canvas id="field" width="1200" height="624" style="width:1200px;height:624px"></canvas><canvas id="sheet" width="1200" height="1216" style="width:1200px;height:1216px;margin-top:16px"></canvas>
+<div class="names" id="names"></div></main>
 <script src="../../src/garden-art.js"></script>
 <script>
-// Эскиз для согласования вида: поле 5×9 с расставленными бойцами и все восемь крупно. Всё рисуется в мелких точках и увеличивается без сглаживания
+// Эскиз для согласования вида: поле 5×9 с расставленными бойцами и все бойцы крупно. Всё рисуется в мелких точках и увеличивается без сглаживания
 'use strict';
 const { SIZE, FOOT, draw, hash, smooth, BAYER, list } = GARDEN_ART, F = document.getElementById('field').getContext('2d'), Q = document.getElementById('sheet').getContext('2d');
 const W = 600, H = 312, CW = 58, CH = 50, X0 = 46, Y0 = 56, front = [5, 4, 6, 4, 5], hex = (s) => s.split(' ').map((h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)));
@@ -38,6 +38,7 @@ function frame(ms) { requestAnimationFrame(frame); if (ms - last < 80) return; l
   F.drawImage(base, 0, 0);
   units.forEach(([id, x, r, s], i) => put(F, id, X0 + (x + 0.5) * CW, Y0 + (r + 1) * CH - 6, t + i * 0.7, s));
   for (const [r, a] of [[0, 3], [2, 2], [3, 3]]) { const x = Math.round(X0 + (a + (t * 0.7 + r * 0.3) % 1 * 1.4) * CW), y = Y0 + r * CH + 14; F.fillStyle = '#e08a1e'; F.fillRect(x - 6, y, 5, 2); F.fillStyle = '#ffc928'; F.fillRect(x - 1, y - 1, 4, 4); F.fillStyle = '#fff6c0'; F.fillRect(x + 1, y, 1, 1); }
-  Q.fillStyle = '#3b4446'; Q.fillRect(0, 0, 300, 152); list.forEach(([id], i) => put(Q, id, 37.5 + i % 4 * 75, 68 + Math.floor(i / 4) * 76, t + i, undefined)); }
+  Q.fillStyle = '#3b4446'; Q.fillRect(0, 0, 300, 304); list.forEach(([id], i) => put(Q, id, 37.5 + i % 4 * 75, 68 + Math.floor(i / 4) * 76, t + i, undefined)); }
+for (const [id, name] of list) { const s = document.createElement('span'); s.textContent = name; s.className = list.findIndex(([k]) => k === id) < list.findIndex(([k]) => k === 'dynamo') ? 'p' : 'r'; document.getElementById('names').append(s); }
 requestAnimationFrame(frame);
 </script></html>

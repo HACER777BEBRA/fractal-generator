@@ -9,6 +9,7 @@
   'use strict';
   const exact = { fresh: true, show: (v) => v.toFixed(3).replace('.', ',') };
   const again = { fresh: true }, whole = { int: true }, count = { int: true, fresh: true };
+  const times = { show: (v) => `×${v.toFixed(1).replace('.', ',')}` };
   const degrees = (digits) => ({ show: (v) => `${(v * 180 / Math.PI).toFixed(digits).replace('.', ',')}°` });
   const relief = (max) => ['uRelief', 'Рельеф', 0, max];
   const glow = (max) => ['uGain', 'Яркость', 0.1, max];
@@ -104,6 +105,9 @@
     agar: [['level', 'Обученность', 1, 4, , { int: true, fresh: true, show: (v) => ['с нуля', 'немного умная', 'уже неплоха', 'отлично играет'][Math.round(v) - 1] }], ['learn', 'Обучение', 0, 1, , { names: ['остановлено', 'идёт'] }],
       ['time', 'Сытости хватает на', 3, 30, , { int: true, show: (v) => `${Math.round(v)} с` }], ['share', 'Надо съесть массы', 0, 0.6, , { step: 0.05, show: (v) => (v < 0.01 ? 'голода нет' : `${Math.round(v * 100)} %`) }]],
     digits: [['shake', 'Насколько сбита настройка', 0, 2.5, , again], ['rate', 'Скорость обучения', 0.1, 25, , { show: (v) => `×${v.toFixed(1).replace('.', ',')}` }]],
+    neurotale: [['learn', 'Обучение', 0, 1, , { names: ['остановлено', 'идёт'] }], ['dense', 'Густота снарядов', 0.4, 2, , times], ['swift', 'Скорость снарядов', 0.5, 1.8, , times], ['lives', 'Жизни', 1, 20, , { int: true, fresh: true, show: (v) => `${Math.round(v)}` }]],
+    'coal-flight': [['level', 'Обученность', 1, 4, , { int: true, fresh: true, show: (v) => ['с нуля', 'немного умная', 'уже неплоха', 'отлично летает'][Math.round(v) - 1] }], ['learn', 'Обучение', 0, 1, , { names: ['остановлено', 'идёт'] }], ['gaze', 'Мысли сети', 0, 1, , { names: ['не показывать', 'показывать'] }],
+      ['dense', 'Густота мусора', 0.4, 2.5, , times], ['swift', 'Скорость мусора', 0.5, 1.8, , times], ['lives', 'Жизни', 1, 10, , { int: true, fresh: true, show: (v) => `${Math.round(v)}` }], ['cat', 'Нян-кэт', 0, 6, , { step: 0.1, show: (v) => (v < 0.05 ? 'не прилетает' : `${v.toFixed(1).replace('.', ',')} в минуту`) }]],
     walkers: [['body', 'Фигура'], ['learn', 'Обучение', 0, 1, , { names: ['остановлено', 'идёт'] }], ['hills', 'Холмистость', 0, 1, , again], ['pull', 'Сила тяжести', 1.6, 20, , { show: (v) => `${v.toFixed(1).replace('.', ',')} м/с²` }]],
     hide: [...[['hiders', 'Прячущиеся'], ['seekers', 'Искатели']].map(([key, label]) => [key, label, 1, 4, , { int: true, fresh: true, show: (v) => ['с нуля', 'немного умные', 'уже неплохи', 'отлично играют'][Math.round(v) - 1] }]), ['learn', 'Обучение', 0, 1, , { names: ['остановлено', 'идёт'] }],
       ['many', 'Сколько прячутся', 2, 14, , count], ['hunters', 'Сколько ищут вначале', 1, 5, , count], ['smoke', 'Дым у прячущихся', 0, 1, , { names: ['нет', 'есть'] }], ['angle', 'Ширина луча', 0.25, 1.2, , { show: (v) => `${Math.round(v * 360 / Math.PI)}°` }]],

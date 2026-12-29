@@ -472,7 +472,7 @@ try { (function () {
 
     E.run(mix, comp, {
       uMix: Math.min(1, 1 - mixing / mixTime), uOldScale: oldScale, uTime: s.number % 1000,
-      uBass: audio.bass, uBeat: audio.beat, uCrop, uGlow: cfg.glow,
+      uBass: audio.bass, uBeat: audio.beat, uCrop, uGlow: cfg.glow * (s.f.glow ?? 1),
     }, { uTex: cur, uBloom: bloom[0], uOld: old });
     E.run(final, null, {}, { uTex: comp });
   }

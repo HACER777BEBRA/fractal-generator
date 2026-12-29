@@ -15,12 +15,12 @@ if (what === 'mix') {
   const count = {}, n = 60, res = games(() => [net(0, a), net(1, b)], n, (u) => { count[u.k.id] = (count[u.k.id] || 0) + 1 / n; }); console.log('в среднем за партию:', Object.entries(count).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', '));
   console.log('победы растений', pct(res.filter((o) => !o.win).length / n), ' длина партии', (res.reduce((s, o) => s + o.clock, 0) / n).toFixed(0), 'с');
 }
-if (what === 'school') { // 150 тактов школы за шаг сцены, 60 шагов в секунду
+if (what === 'school') { // 75 тактов школы за шаг сцены, 60 шагов в секунду
   const minds = [net(0, a), net(1, b)], S = H.school({ minds, rand, rates: [a, b].map((l) => [0.05, 0.02, 0.015, 0.01][+l - 1]) });
   const show = (sec) => console.log(`${sec} с, поколение ${S.age}: растения против третьего уровня ${pct(wins(() => [S.w[0], net(1, 3)]))}, роботы ${pct(1 - wins(() => [net(0, 3), S.w[1]]))}`);
-  show(0); for (let sec = 1; sec <= 170; sec++) { for (let i = 0; i < 9000; i++) S.work(); if (sec === 60 || sec === 170) show(sec); }
+  show(0); for (let sec = 1; sec <= 170; sec++) { for (let i = 0; i < 4500; i++) S.work(); if (sec === 60 || sec === 170) show(sec); }
 }
 if (what === 'cost') {
-  const minds = [net(0, a), net(1, b)], S = H.school({ minds, rand, rates: [0.01, 0.01] }), list = []; for (let i = 0; i < 8000; i++) { const t = performance.now(); for (let k = 0; k < 150; k++) S.work(); if (i > 1500) list.push(performance.now() - t); } list.sort((x, y) => x - y);
+  const minds = [net(0, a), net(1, b)], S = H.school({ minds, rand, rates: [0.01, 0.01] }), list = []; for (let i = 0; i < 8000; i++) { const t = performance.now(); for (let k = 0; k < 75; k++) S.work(); if (i > 1500) list.push(performance.now() - t); } list.sort((x, y) => x - y);
   console.log(`школа за шаг сцены: в среднем ${(list.reduce((x, y) => x + y) / list.length).toFixed(3)} мс, худший из ста ${list[Math.floor(list.length * 0.99)].toFixed(3)} мс`);
 }

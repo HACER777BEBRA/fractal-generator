@@ -16,6 +16,7 @@
     bloom: mat('231545 402374 6639a4 9158c8 bc84e2 e0b6f1 f9e6f8', 0.1, 0.08), steel: mat('151b28 263245 3e5066 60768a 8aa0aa bacaca ecede7', 0.7, 0.13),
     dark: mat('0e111c 192032 2a354d 414f6a 627389 94a2ae', 0.4, 0.1), paint: mat('35131b 5e2323 923c28 be612c db8e3c eebb5e f9e4a1', 0.35, 0.24),
     copper: mat('30161c 5a2924 8f482b be713b e2a158 f5d08b fdf2ca', 0.8, 0.08), chrome: mat('1e2636 3d4c60 697d92 9db0bd ccdadc f5f6f1 ffffff', 1, 0.02),
+    mint: mat('0c2a30 14443f 1f6a55 37936c 66b98a a2dcae e0f7d4', 0.15, 0.12), pale: mat('33272e 5d4a4a 8d7665 b99f80 d8c5a2 eee0c2 fbf5e2', 0.05, 0.22), maw: mat('3a0d20 651a30 962b40 c4475a e37a80 f6b3ac', 0.35, 0.1),
   };
   const GLOW = { dew: ['4fb8d8', 'a8ecf2', 'f2fffb'], amber: ['b8431c', 'f08a2c', 'ffe08a'], arc: ['3c6fd0', '8cc6ff', 'f4fbff'], seed: ['b88a2a', 'f0cc54', 'fff6c0'], red: ['7a1a1c', 'd8352a', 'ff9a6a'] };
   for (const k in GLOW) GLOW[k] = GLOW[k].map(rgb);
@@ -107,6 +108,39 @@
       const bell = (x, y, r, z) => { rod(x - r * 0.5, y + r * 1.5, x, y, 0.9, r * 0.55, z, M.bloom, () => -0.1); ball(x, y, z + 3, r, r * 0.82, M.bloom, (u, v) => { const d = Math.hypot(u, v), a = Math.atan2(v, u); return (d < 0.28 ? 0.55 : 0.22 - d * 0.42) + (Math.abs(Math.sin(a * 2.5)) < 0.2 ? 0.2 : 0); }); ball(x, y + 0.5, z + 15, r * 0.16, r * 0.16, M.fruit, () => 0.4); };
       bell(43 + w, 17, 9, 16); bell(18 + w, 24, 6.5, 16); bell(33 + w, 8, 5, 14);
     },
+    // Мухоловка: зубастая ловушка на стебле. shut 0–1 — насколько захлопнута, внутри шевелится добыча
+    trap(t, shut = 0) {
+      const w = shut ? 0 : Math.sin(t * 1.2) * 0.8, chew = shut ? Math.sin(t * 6) * 0.6 : 0;
+      for (const [a, l, z] of [[-2.9, 20, 2], [-0.2, 21, 2], [-2.5, 17, 3], [-0.62, 16, 1], [2.95, 15, 6], [0.15, 17, 6]]) leaf(29, 57, a, l, l * 0.26, z, M.leaf);
+      vine([29, 58, 14, 46, 21 + w, 31], 2.6, 2, 8, M.stem, 14); vine([28, 57, 10, 54, 9, 41], 1.5, 1.1, 5, M.stem); vine([31, 57, 46, 56, 50, 47], 1.5, 1.1, 5, M.stem);
+      // Половинки: снаружи зелёные, внутри красные, по краю зубцы
+      const jaw = (x, y, size, gap, turn, z) => { for (const side of [-1, 1]) {
+        const a = turn + side * gap, c = Math.cos(a), s = Math.sin(a), cx = x + c * size, cy = y + s * size, nx = -s * side, ny = c * side, thick = size * 0.38;
+        ball(cx + nx * thick * 0.5, cy + ny * thick * 0.5, z, size * 1.08, thick, M.leaf, (u, v) => (Math.sin(u * 13) > 0.75 ? -0.14 : 0), a);
+        if (gap > 0.25) ball(cx - nx * thick * 0.15, cy - ny * thick * 0.15, z + 5, size * 0.95, thick * 0.62, M.maw, (u, v) => (hash(Math.floor(u * 9), Math.floor(v * 5)) > 0.8 ? 0.2 : 0), a);
+        for (let i = 0; i < 9; i++) { const k = 0.35 + i * 0.205, long = size * (gap > 0.25 ? 0.34 : 0.26), bx = x + c * size * k - nx * 0.6, by = y + s * size * k - ny * 0.6; rod(bx, by, bx - nx * long + c * long * 0.45, by - ny * long + s * long * 0.45, 0.8, 0.4, z + 12, M.pale, () => 0.15); }
+      } ball(x, y, z + 3, size * 0.24, size * 0.3, M.stem); };
+      jaw(21 + w, 29, 16, 0.62 - 0.5 * shut + chew * 0.05, -0.16, 12); jaw(9, 40, 5.5, 0.5, -1.9, 7); jaw(50, 46, 5.5, 0.5, -0.9, 7);
+      if (shut) { ball(37 + chew, 26, 15, 7, 6.5, M.leaf, () => 0.05, -0.16); glow(51, 30 + ((t * 6 / TAU) % 1) * 8, 'dew', 1); }
+    },
+    // Дождевик: гриб с порошком спор. ripe 0–1 — насколько созрел: растёт, белеет и начинает дымить
+    puff(t, ripe = 1) {
+      const swell = 1 + Math.sin(t * 2.4) * 0.025 * ripe, warts = (n) => (u, v) => { const a = Math.floor(u * n), b = Math.floor(v * n), d = Math.hypot(u * n - a - 0.5, v * n - b - 0.5); return d < 0.32 ? 0.16 : d < 0.45 ? -0.16 : 0; };
+      ball(32, 58, 2, 24, 3, M.moss); for (let i = 0; i < 9; i++) leaf(12 + i * 5, 59, -1.57 + (i - 4) * 0.13 + Math.sin(t * 1.2 + i) * 0.05, 7 + hash(i, 4) * 8, 1.5, i % 2 ? 1 : 26, M.leaf);
+      const body = (x, y, q, z) => { rod(x, 59, x, y + q * 0.5, q * 0.62, q * 0.7, z - 4, M.bark); ball(x, y, z, q, q * 0.92, ripe > 0.9 ? M.pale : M.moss, warts(5)); };
+      const R = (8 + 10 * ripe) * swell; body(33, 57 - R * 0.95, R, 10); body(13, 53, 3 + 3.5 * ripe, 8); body(52, 52, 3 + 4.5 * ripe, 12);
+      if (ripe > 0.9) { const y = 57 - R * 1.82; ball(33, y + 1.5, 30, 4, 1.9, M.bark, () => -0.45); for (let i = 0; i < 9; i++) { const p = (t * 2.4 / TAU + i / 9) % 1; if (p < 0.85) dot(33 + (hash(i, 1) - 0.5) * 15 * p, y - p * 13, 40, -0.3, -0.4, M.pale, 0.15 - p * 0.35); } for (const x of [27, 38]) { let y0 = 34; for (let i = 0; i < 7; i++) { dot(x + Math.round((hash(i, x) - 0.5) * 2), y0 + i, 36, 0, 0, M.bark, -0.1); } } }
+    },
+    // Мята: куст с зубчатыми листьями и сиреневыми колосками, над ним поднимается прохлада
+    mint(t) {
+      ball(32, 58, 0, 20, 3, M.moss);
+      for (const [x, y, z] of [[14, 30, 2], [50, 28, 3], [23, 17, 6], [42, 15, 7], [32, 23, 14]]) {
+        const w = Math.sin(t * 1.2 + x) * 1.2, p = [32 + (x - 32) * 0.35, 58, 32 + (x - 32) * 0.7, 42, x + w, y]; vine(p, 1.5, 0.9, z, M.stem, 10);
+        for (let i = 1; i < 6; i++) { const [u, v] = curve(p, i / 6), l = 12.5 - i * 1.3; for (const s of [0, 1]) leaf(u, v, (s ? Math.PI + 0.25 : -0.25) + (s ? 1 : -1) * i * 0.05 + w * 0.03, l, l * 0.36, z + 3 + i, M.mint, 0.14); }
+        for (let i = 0; i < 5; i++) for (const s of [-1, 0, 1]) ball(x + w + s * (2.6 - i * 0.4), y - i * 2.1 + Math.abs(s) * 0.6, z + 8 - Math.abs(s), 1.5, 1.2, M.bloom, () => 0.12 - i * 0.05);
+      }
+      for (let i = 0; i < 6; i++) { const p = (t * 1.2 / TAU * 2 + i / 6) % 1; if (p < 0.9) glow(12 + hash(i, 5) * 40 + Math.sin(p * 6 + i) * 2, 46 - p * 40, 'dew', p < 0.5 ? 2 : 1); }
+    },
 
     // Динамо: полевой генератор — маховик, медные обмотки, изоляторы с дугой
     dynamo(t) {
@@ -146,6 +180,36 @@
       ball(34, y + 3, 9, 16, 7.5, M.steel, (u, v, px) => (px % 8 < 0.5 ? -0.32 : px % 8 < 1 ? 0.15 : 0), -0.08); ball(38, y, 11, 11, 5, M.paint, (u, v, px, py) => (smooth(px * 0.35, py * 0.4) > 0.6 ? -0.4 : 0), -0.05); plate(15, y + 2, 11, 5, 24, M.dark, { cut: 2 }); for (let i = 0; i < 4; i++) glow(17 + i, y + 4, 'amber', i < 2 ? 2 : 1); glow(23, y + 5, 'red', 1);
       for (const k of [0, 1]) { plate(47, y - 1 + k * 5, 8, 4, 14, M.dark, { barrel: true }); if (air > 0.55) { glow(56, y + k * 5, 'amber', 1); glow(57, y + 1 + k * 5, 'amber', 0); } } wire([28, y + 9, 34, y + 16, 42, y + 9], 25); wire([30, y + 9, 38, y + 13, 46, y + 7], 25, M.copper); rod(43, y - 4, 49, y - 12, 0.6, 0.5, 6, M.steel); ball(33, y + 9, 26, 3, 3, M.dark); dot(32, y + 8, 40, -0.6, -0.6, M.chrome, 0.2);
     },
+    // Дрон: четыре винта и захват под брюхом. Висит высоко, на земле только тень
+    drone(t) {
+      const y = 24 + Math.sin(t * 3) * 1.5, blade = (x, h, z, p) => { rod(x, h, x, h - 4, 1.2, 0.9, z, M.dark); const w = 11 * Math.abs(Math.cos(t * 21 + p)) + 2; rod(x - w, h - 5, x + w, h - 5, 0.8, 0.8, z + 1, M.chrome); rod(x - 12, h - 4.4, x + 12, h - 4.4, 0.35, 0.35, z, M.steel); ball(x, h - 5, z + 2, 1.7, 1.3, M.paint); };
+      rod(32, y, 20, y - 7, 1.6, 1.3, 1, M.dark); rod(32, y, 47, y - 7, 1.6, 1.3, 1, M.dark); blade(20, y - 6, 1, 1); blade(46, y - 6, 1, 2);
+      rod(30, y + 1, 15, y + 1, 1.9, 1.5, 12, M.steel); rod(36, y + 1, 50, y + 1, 1.9, 1.5, 12, M.steel); blade(14, y + 1, 14, 0); blade(50, y + 1, 14, 3);
+      ball(33, y + 2, 9, 12, 7.5, M.steel, (u, v, px) => (px % 6 < 0.5 ? -0.3 : 0)); ball(35, y - 1.5, 13, 9, 4.5, M.paint, (u, v, px, py) => (smooth(px * 0.4, py * 0.4) > 0.6 ? -0.4 : 0)); bolts([[40, Math.round(y + 4)], [29, Math.round(y - 3)]], 30);
+      ball(23, y + 4, 18, 4.2, 4.2, M.dark); glow(21, y + 4, 'amber', 2); glow(22, y + 4, 'amber', 2); glow(21, y + 5, 'amber', 1); glow(23, y + 5, 'amber', 0); glow(44, y + 2, 'red', 1 + Math.floor(t * 3 / TAU * 4) % 2);
+      rod(34, y + 8, 34, y + 13, 1.3, 1.1, 8, M.dark); for (const s of [-1, 1]) { rod(34, y + 13, 34 + s * 5, y + 16, 1.2, 1, 9, M.steel); rod(34 + s * 5, y + 16, 34 + s * 3, y + 21, 1, 0.5, 9, M.chrome); } wire([28, y + 8, 27, y + 14, 33, y + 12], 12, M.copper);
+    },
+    // Сварщик: тележка с баллонами, маска и горелка. work — чинит, на конце горелки дуга
+    weld(t, work) {
+      const bob = Math.sin(t * 6) * 0.5, y = Math.round(27 + bob);
+      for (const [x, z] of [[24, 14], [40, 14], [31, 1], [48, 1]]) wheel(x, 53, 6.5, z, M.dark, -t * 2, { hole: 0.65, spokes: 4 }); plate(19, 44, 34, 6, 10, M.steel, { cut: 2 }); plate(21, 46, 30, 2, 12, M.paint, { skin: (x, v) => ((x + v) % 6 < 3 ? 0.35 : -0.45) });
+      for (const [x, m] of [[42, M.paint], [49, M.copper]]) { plate(x, y - 4, 7, 21, x > 45 ? 6 : 8, m, { round: true, cut: 2 }); plate(x + 2, y - 7, 3, 3, 8, M.chrome, { round: true }); plate(x, y + 4, 7, 2, 10, M.dark, { round: true }); }
+      wire([45, y - 7, 34, y - 16, 27, y + 8], 22, M.dark, 0.9); wire([52, y - 7, 60, y + 6, 50, 47], 12, M.copper, 0.8);
+      plate(25, y + 2, 17, 16, 9, M.steel, { round: true, cut: 2 }); plate(27, y + 12, 13, 5, 12, M.bark, { round: true });
+      ball(32, y - 4, 12, 8, 8, M.dark); plate(22, y - 11, 11, 14, 22, M.steel, { cut: 3 }); plate(23, y - 7, 8, 4, 24, M.dark); for (let i = 0; i < 6; i++) glow(24 + i, y - 5, work ? 'arc' : 'amber', i < 3 ? 1 : 0);
+      const h = work ? Math.sin(t * 12) * 0.8 : 1.5; rod(28, y + 7, 18, y + 12 + h, 2.2, 1.7, 26, M.steel); ball(18, y + 12 + h, 28, 2.3, 2.3, M.paint); rod(18, y + 12 + h, 10, y + 8 + h, 1.6, 1.3, 27, M.dark); rod(10, y + 8 + h, 5, y + 11 + h, 1.1, 0.6, 28, M.copper);
+      if (work) { const k = Math.round(t * 24); for (let i = 0; i < 12; i++) { const a = hash(i, k) * TAU, d = hash(i + 20, k) * 6; glow(5 + Math.cos(a) * d, y + 13 + h + Math.sin(a) * d, i % 3 ? 'arc' : 'amber', i % 2 ? 2 : 1); } for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) glow(4 + i, y + 12 + h + j, 'arc', 2); } else glow(4, y + 12 + h, 'amber', 1);
+    },
+    // Лучемёт: линза на четырёх ногах, медная катушка копит заряд. fire 0–1 — вспышка выстрела
+    beam(t, fire = 0) {
+      const s = t * 7, bob = Math.sin(s * 2) * 0.6, y = 27 + bob, back = fire * 3;
+      for (const [x, z, p] of [[40, 1, 0], [27, 1, Math.PI], [45, 15, Math.PI], [31, 15, 0]]) { const go = Math.sin(s + p) * 4, up = Math.max(0, Math.cos(s + p)) * 3, side = x > 35 ? 1 : -1, kx = x + side * 9 + go * 0.5, ky = y + 9 - up * 0.5, ax = x + side * 11 + go, ay = 58 - up; rod(x, y + 11, kx, ky, 2, 1.6, z, M.steel); rod(kx, ky, ax, ay, 1.6, 0.8, z, M.dark); ball(kx, ky, z + 2, 2.1, 2.1, M.paint); }
+      ball(36, y + 9, 10, 11, 6, M.steel, (u, v, px) => (px % 7 < 0.5 ? -0.3 : 0)); plate(30, Math.round(y + 3), 12, 5, 12, M.dark, { cut: 1 });
+      const x = 14 + back, v = Math.round(y - 9); plate(x + 14, v, 27, 14, 14, M.paint, { barrel: true, cut: 3, skin: (a, b) => (smooth(a * 0.35, b * 0.4) > 0.62 ? -0.4 : 0) }); for (let i = 0; i < 5; i++) plate(x + 17 + i * 3.4, v - 1, 2, 16, 17, M.copper, { barrel: true });
+      plate(x + 4, v + 3, 12, 8, 13, M.steel, { barrel: true }); ball(x + 3, v + 7, 18, 3, 6.5, M.chrome); ball(x + 1.5, v + 7, 20, 2, 5, M.dark); const charge = Math.max(fire, 0.5 + 0.5 * Math.sin(s)); for (let i = -3; i <= 3; i++) { glow(x + 1, v + 7 + i, 'arc', Math.abs(i) < 1 + charge * 2 ? 2 : 0); glow(x, v + 7 + i, 'arc', Math.abs(i) < charge * 2 ? 1 : 0); }
+      if (fire > 0.3) for (let i = 0; i < 16; i++) { const a = Math.PI + (hash(i, 3) - 0.5) * 2.2, d = hash(i, 7) * 11 * fire; glow(x - 1 + Math.cos(a) * d, v + 7 + Math.sin(a) * d, 'arc', d < 5 ? 2 : 1); }
+      plate(48, v - 5, 6, 5, 12, M.dark, { cut: 1 }); glow(50, v - 3, 'red', 1); rod(38, v, 41, v - 9, 0.6, 0.5, 6, M.steel); wire([52, v + 9, 58, v + 20, 44, y + 11], 13, M.copper, 0.9);
+    },
   };
 
   // Свет: вечернее солнце слева сверху. Яркость округляется до цвета палитры
@@ -171,8 +235,10 @@
 
   // Кадры для игры: [боец, сколько кадров, длина петли в секундах, состояние]. Движения подобраны так, что последний кадр переходит в первый
   const LOOPS = { dew: [['dew', 12, TAU / 1.3]], spit: [['spit', 10, Math.PI], ['spit', 3, 0, (i) => 1 - i / 3]], shelf: [0, 0.35, 0.65, 0.95].map((h) => ['shelf', 4, TAU / 0.8, () => h]), web: [['web', 12, TAU / 1.1]],
-    dynamo: [['dynamo', 24, 3]], tin: [['tin', 10, TAU / 9]], roller: [['roller', 20, 2]], hopper: [['hopper', 10, TAU / 4], ['hopper', 1, 0, () => 1]] };
+    trap: [['trap', 10, TAU / 1.2], ['trap', 6, TAU / 6, () => 1]], puff: [['puff', 10, TAU / 2.4], ...[0, 0.3, 0.6].map((k) => ['puff', 3, TAU / 1.2, () => k])], mint: [['mint', 12, TAU / 1.2]],
+    dynamo: [['dynamo', 24, 3]], tin: [['tin', 10, TAU / 9]], roller: [['roller', 20, 2]], hopper: [['hopper', 10, TAU / 4], ['hopper', 1, 0, () => 1]],
+    drone: [['drone', 12, TAU / 3]], weld: [['weld', 8, Math.PI / 2, () => 0], ['weld', 8, Math.PI / 2, () => 1]], beam: [['beam', 10, TAU / 7], ['beam', 3, 0, (i) => 1 - i / 3]] };
 
   window.GARDEN_ART = { LOOPS, K, SIZE: S, FOOT: 59, draw, hash, smooth, BAYER,
-    list: [['dew', 'Росянка'], ['spit', 'Огурец'], ['shelf', 'Баобаб'], ['web', 'Вьюнок'], ['dynamo', 'Динамо'], ['tin', 'Жестянка'], ['roller', 'Каток'], ['hopper', 'Прыгун']] };
+    list: [['dew', 'Росянка'], ['spit', 'Огурец'], ['shelf', 'Баобаб'], ['web', 'Вьюнок'], ['trap', 'Мухоловка'], ['puff', 'Дождевик'], ['mint', 'Мята'], ['dynamo', 'Динамо'], ['tin', 'Жестянка'], ['roller', 'Каток'], ['hopper', 'Прыгун'], ['drone', 'Дрон'], ['weld', 'Сварщик'], ['beam', 'Лучемёт']] };
 })();
