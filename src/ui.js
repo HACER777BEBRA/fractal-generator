@@ -10,7 +10,7 @@ window.createUI = function (app) {
   const body = document.body, panel = $('panel'), toast = $('toast');
   const quiet = app.cfg.wallpaper;
   const touch = matchMedia('(pointer: coarse)').matches, inApp = navigator.userAgent.includes('FractalApp'); // inApp — приложение для Android, метку ставит оно само
-  let infoOn = !quiet && store.get('info', false);
+  let infoOn = !quiet && store.get('info', false), musicInfo = store.get('music-info', false); // musicInfo — писать ли в описании, как сцена слышит музыку
   let favorites = store.get('favorites', []), onlyFavorites = false;
 
   // ---------- Сообщения ----------
@@ -65,6 +65,7 @@ window.createUI = function (app) {
     $('info-group').textContent = app.GROUPS[f.group].name;
     $('info-text').textContent = info.text;
     $('info-rule').textContent = info.rule || '';
+    $('info-music').hidden = !musicInfo;
     $('info-music').textContent = info.music ? `Под музыку: ${info.music}` : hears(f) ? 'Под музыку: сцена сама откликается на звук — меняются яркость или форма деталей, а движение ускоряется.'
       : 'Под музыку: отклик только общий — движение ускоряется, свечение пульсирует.';
     $('info-turn').hidden = !f.turns;
@@ -163,6 +164,8 @@ window.createUI = function (app) {
     $('m-stop').hidden = !audio.on;
     $('b-music').setAttribute('aria-pressed', audio.on);
   }
+  $('m-info').checked = musicInfo;
+  $('m-info').onchange = (e) => { musicInfo = e.target.checked; store.set('music-info', musicInfo); if (app.scene) fillInfo(); };
   async function listen(start) {
     try { await start(); say(`Слушаю: ${app.audio.label}`); closeSheets(); }
     catch (e) { say(e.name === 'NotAllowedError' ? 'Доступ к звуку не дан' : e.name === 'NotFoundError' ? 'Микрофон не найден' : e.message); }

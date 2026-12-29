@@ -18,7 +18,7 @@
 
 `node tools/build-exe.mjs` собирает `dist/FractalGenerator.exe` для Windows: вся страница внутри, его можно просто переслать.
 При запуске он распаковывает страницу в `%LOCALAPPDATA%\FractalGenerator` и открывает её в окне Edge или Chrome.
-Параметры адреса пишутся через пробел: `FractalGenerator.exe only=mandelbrot fps=30`. После правок в проекте файл нужно собрать заново.
+[Параметры адреса](controls.md#параметры-адреса) пишутся через пробел: `FractalGenerator.exe only=mandelbrot fps=30`. После правок в проекте файл нужно собрать заново.
 
 ## Сборка .apk
 
