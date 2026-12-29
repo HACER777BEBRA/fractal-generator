@@ -1,4 +1,4 @@
-// Сборка приложения для Android: node tools/build-apk.mjs — получится dist/FractalGenerator.apk.
+// Сборка приложения для Android: node tools/build-apk.mjs — получится dist/Sloppy.apk.
 // Нужны JDK и Android SDK (build-tools 35.0.0 и platforms/android-35) в ANDROID_HOME или в папке пользователя Android/Sdk.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..'), app = join(root, 'tools', 'android'), apk = join(root, 'dist', 'FractalGenerator.apk');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..'), app = join(root, 'tools', 'android'), apk = join(root, 'dist', 'Sloppy.apk');
 const sdk = process.env.ANDROID_HOME || join(homedir(), 'Android', 'Sdk'), bt = join(sdk, 'build-tools', '35.0.0'), android = join(sdk, 'platforms', 'android-35', 'android.jar');
 // Телефон ставит обновление поверх старой версии, только если подпись та же. Поэтому ключ лежит вне проекта и создаётся один раз
 const key = process.env.FRACTAL_KEY || join(homedir(), 'Android', 'fractal-generator.jks'), pass = process.env.FRACTAL_KEY_PASS || 'fractal-generator';

@@ -1,4 +1,4 @@
-// Запускатель для FractalGenerator.exe: страница лежит внутри файла, показывает её Edge или Chrome.
+// Запускатель для Sloppy.exe: страница лежит внутри файла, показывает её Edge или Chrome.
 // Собирается компилятором из .NET Framework, поэтому здесь только C# 5.
 using System;
 using System.Diagnostics;
@@ -8,8 +8,8 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("Генератор фракталов")]
-[assembly: AssemblyProduct("Генератор фракталов")]
+[assembly: AssemblyTitle("Sloppy")]
+[assembly: AssemblyProduct("Sloppy")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 static class Launcher {
@@ -19,10 +19,10 @@ static class Launcher {
       string page = Path.Combine(Unpack(), "index.html"), browser = FindBrowser();
       if (browser == null) { Process.Start(page); return; } // откроет браузер по умолчанию, но обычной вкладкой и без параметров
       string url = new Uri(page).AbsoluteUri;
-      if (args.Length > 0) url += "?" + Uri.EscapeUriString(string.Join("&", args)); // FractalGenerator.exe only=mandelbrot fps=30
+      if (args.Length > 0) url += "?" + Uri.EscapeUriString(string.Join("&", args)); // Sloppy.exe only=mandelbrot fps=30
       Process.Start(new ProcessStartInfo(browser, "--app=\"" + url + "\"") { UseShellExecute = false });
     } catch (Exception e) {
-      MessageBox.Show("Не удалось запустить: " + e.Message, "Генератор фракталов", MessageBoxButtons.OK, MessageBoxIcon.Error);
+      MessageBox.Show("Не удалось запустить: " + e.Message, "Sloppy", MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
   }
 
@@ -30,6 +30,7 @@ static class Launcher {
   // если распаковка прервётся, в следующий раз она начнётся заново.
   static string Unpack() {
     Assembly exe = Assembly.GetExecutingAssembly();
+    // Папка и замок со старым названием программы: новая сборка обновляет прежнюю распаковку, а не заводит вторую
     string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FractalGenerator");
     string mark = Path.Combine(dir, "build.txt"), build = exe.ManifestModule.ModuleVersionId.ToString();
     using (Mutex one = new Mutex(false, "FractalGenerator.Unpack")) { // два быстрых запуска подряд не должны писать одни и те же файлы

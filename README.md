@@ -1,17 +1,17 @@
-# Генератор фракталов
+# Sloppy
 
-Окно с генеративной графикой: 177 сцен случайно сменяют друг друга. Фракталы, космос, микромир, города, объёмные миры и нейросети,
+Живая генеративная графика: 177 сцен случайно сменяют друг друга. Фракталы, космос, микромир, города, объёмные миры и нейросети,
 которые учатся прямо на экране. Всё считается на лету, готовых видео внутри нет, интернет не нужен.
 
 ## Скачать
 
 | Файл | Для чего | Как запустить |
 | --- | --- | --- |
-| [FractalGenerator.exe](https://github.com/HACER777BEBRA/fractal-generator/releases/latest/download/FractalGenerator.exe) | Windows с Edge или Chrome | двойной щелчок, установка не нужна |
-| [FractalGenerator.apk](https://github.com/HACER777BEBRA/fractal-generator/releases/latest/download/FractalGenerator.apk) | Android 8 и новее | открыть на телефоне и разрешить установку из этого источника |
-| [FractalGenerator.zip](https://github.com/HACER777BEBRA/fractal-generator/releases/latest/download/FractalGenerator.zip) | любой компьютер с браузером | распаковать целиком и открыть `index.html` |
+| [Sloppy.exe](https://github.com/HACER777BEBRA/sloppy/releases/latest/download/Sloppy.exe) | Windows с Edge или Chrome | двойной щелчок, установка не нужна |
+| [Sloppy.apk](https://github.com/HACER777BEBRA/sloppy/releases/latest/download/Sloppy.apk) | Android 8 и новее | открыть на телефоне и разрешить установку из этого источника |
+| [Sloppy.zip](https://github.com/HACER777BEBRA/sloppy/releases/latest/download/Sloppy.zip) | любой компьютер с браузером | распаковать целиком и открыть `index.html` |
 
-Прежние версии — в [релизах](https://github.com/HACER777BEBRA/fractal-generator/releases). У `.exe` нет платной цифровой подписи, поэтому Windows может предупредить о неизвестном издателе.
+Прежние версии — в [релизах](https://github.com/HACER777BEBRA/sloppy/releases). У `.exe` нет платной цифровой подписи, поэтому Windows может предупредить о неизвестном издателе.
 
 ## Что внутри
 

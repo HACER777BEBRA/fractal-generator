@@ -49,7 +49,7 @@
 
 ## Параметры адреса
 
-`index.html?fps=30&scale=0.6`. В `.exe` те же параметры пишутся через пробел: `FractalGenerator.exe fps=30 scale=0.6`.
+`index.html?fps=30&scale=0.6`. В `.exe` те же параметры пишутся через пробел: `Sloppy.exe fps=30 scale=0.6`.
 
 | Параметр | Значение |
 | --- | --- |

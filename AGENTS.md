@@ -1,6 +1,6 @@
 # Инструкции для ИИ-агентов
 
-Генератор фракталов: страница с генеративной графикой на WebGL2. Чистые JavaScript и GLSL, без зависимостей и сборки.
+Sloppy: страница с генеративной графикой на WebGL2. Чистые JavaScript и GLSL, без зависимостей и сборки.
 
 - [README.md](README.md) — что внутри и ссылки на остальное. Держите его коротким, подробности — в `docs/`.
 - [docs/controls.md](docs/controls.md) — управление, настройки графики и параметры адреса.
@@ -18,8 +18,8 @@
 ```powershell
 node --check src/main.js      # синтаксис одного файла; шейдеры так не проверяются
 node tools/previews.mjs       # снять недостающие превью (Node 22+, Edge)
-node tools/build-exe.mjs      # собрать dist/FractalGenerator.exe (Windows)
-node tools/build-apk.mjs      # собрать dist/FractalGenerator.apk (JDK и Android SDK)
+node tools/build-exe.mjs      # собрать dist/Sloppy.exe (Windows)
+node tools/build-apk.mjs      # собрать dist/Sloppy.apk (JDK и Android SDK)
 ```
 
 Запуск: открыть `index.html` в браузере, сервер не нужен. Одна сцена — `index.html?only=mandelbrot`.

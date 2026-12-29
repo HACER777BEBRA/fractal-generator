@@ -1,6 +1,6 @@
 # Запуск из исходников и сборка
 
-Если вы хотите просто скачать программу, собирать ничего не нужно: готовые файлы лежат в [релизах](https://github.com/HACER777BEBRA/fractal-generator/releases).
+Если вы хотите просто скачать программу, собирать ничего не нужно: готовые файлы лежат в [релизах](https://github.com/HACER777BEBRA/sloppy/releases).
 Команды ниже выполняются в корне проекта. Для сборки нужен Node.js.
 
 ## Запуск из исходников
@@ -16,14 +16,15 @@
 
 ## Сборка .exe
 
-`node tools/build-exe.mjs` собирает `dist/FractalGenerator.exe` для Windows: вся страница внутри, его можно просто переслать.
-При запуске он распаковывает страницу в `%LOCALAPPDATA%\FractalGenerator` и открывает её в окне Edge или Chrome.
-[Параметры адреса](controls.md#параметры-адреса) пишутся через пробел: `FractalGenerator.exe only=mandelbrot fps=30`. После правок в проекте файл нужно собрать заново.
+`node tools/build-exe.mjs` собирает `dist/Sloppy.exe` для Windows: вся страница внутри, его можно просто переслать.
+При запуске он распаковывает страницу в `%LOCALAPPDATA%\FractalGenerator` (имя папки осталось от прежнего названия) и открывает её в окне Edge или Chrome.
+[Параметры адреса](controls.md#параметры-адреса) пишутся через пробел: `Sloppy.exe only=mandelbrot fps=30`. После правок в проекте файл нужно собрать заново.
 
 ## Сборка .apk
 
-`node tools/build-apk.mjs` собирает `dist/FractalGenerator.apk` для Android 8 и новее. Нужны JDK и Android SDK: `build-tools` 35.0.0 и `platforms/android-35` в папке `Android/Sdk` пользователя или в `ANDROID_HOME`.
+`node tools/build-apk.mjs` собирает `dist/Sloppy.apk` для Android 8 и новее. Нужны JDK и Android SDK: `build-tools` 35.0.0 и `platforms/android-35` в папке `Android/Sdk` пользователя или в `ANDROID_HOME`.
 Страница лежит внутри, интернет приложению не нужен, и разрешения на него нет. Кнопки появляются, если коснуться экрана.
+Идентификатор приложения `io.github.fractalgenerator` и имя ключа остались от прежнего названия. Не меняйте их, иначе Sloppy встанет на телефон рядом со старой версией, а не обновит её.
 Ключ подписи создаётся при первой сборке: `Android/fractal-generator.jks` в папке пользователя. Сохраните его: без него новая версия не установится поверх старой.
 Перед выпуском новой версии увеличьте `versionCode` и поменяйте `versionName` в `tools/android/AndroidManifest.xml`.
 
@@ -32,5 +33,5 @@
 Архив для релиза собирается из последнего коммита, незакоммиченные правки в него не попадут:
 
 ```powershell
-git archive --format=zip --prefix=FractalGenerator/ -o dist/FractalGenerator.zip HEAD index.html start.bat src previews
+git archive --format=zip --prefix=Sloppy/ -o dist/Sloppy.zip HEAD index.html start.bat src previews
 ```

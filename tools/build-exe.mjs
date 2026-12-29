@@ -1,4 +1,4 @@
-// Сборка одного файла для Windows: node tools/build-exe.mjs — получится dist/FractalGenerator.exe.
+// Сборка одного файла для Windows: node tools/build-exe.mjs — получится dist/Sloppy.exe.
 // Компилятор C# уже есть в Windows (.NET Framework 4), скачивать ничего не нужно.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..'), exe = join(root, 'dist', 'FractalGenerator.exe');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..'), exe = join(root, 'dist', 'Sloppy.exe');
 const net = join(process.env.WINDIR || 'C:/Windows', 'Microsoft.NET');
 const csc = ['Framework64', 'Framework'].map((d) => join(net, d, 'v4.0.30319', 'csc.exe')).find(existsSync);
 if (!csc) throw new Error('Не найден csc.exe из .NET Framework 4');
