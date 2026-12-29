@@ -95,7 +95,7 @@
   #keys th[colspan] { padding-top: 10px; color: var(--dim); }
   #keys kbd { display: inline-block; min-width: 12px; padding: 0 5px; border-radius: 5px; background: rgba(255, 255, 255, .13); font: inherit; font-size: 13px; text-align: center; }
 
-  /* Справка по бойцам */
+  /* Справка сцены: бойцы, признаки вируса */
   #guide { width: min(920px, calc(100vw - 40px)); font-size: 14px; line-height: 1.45; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .25) transparent; }
   #guide { padding-top: 0; }
   #guide header { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; margin: 0 -20px 2px; padding: 12px 12px 6px 20px; background: rgb(11, 12, 18); }
@@ -109,6 +109,10 @@
   .units article { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 14px; padding: 12px 14px 14px 10px; border-radius: 10px; background: rgba(255, 255, 255, .06); }
   .units canvas { width: 112px; height: 112px; border-radius: 8px; background: #3b4a42; image-rendering: pixelated; }
   #guide section:nth-child(2) canvas { background: #474e57; }
+  #guide .traits article canvas { background: #23252e; image-rendering: auto; }
+  #guide .traits .has canvas { background: #b23f37; }
+  .traits .goal { outline: 1px solid #b23f37; }
+  .traits .total { margin: 0 0 16px; font-variant-numeric: tabular-nums; }
   .units h4 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; }
   .units p { margin: 0 0 7px; }
   .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
@@ -363,6 +367,27 @@
 <script src="src/scenes-agar.js"></script>
 <script src="src/digits-net.js"></script>
 <script src="src/scenes-digits.js"></script>
+<script src="src/eye-net.js"></script>
+<script src="src/scenes-eye.js"></script>
+<script src="src/weaver-net.js"></script>
+<script src="src/weaver-data.js"></script>
+<script src="src/scenes-weaver.js"></script>
+<script src="src/blotto-net.js"></script>
+<script src="src/scenes-blotto.js"></script>
+<script src="src/bodies-sim.js"></script>
+<script src="src/scenes-bodies.js"></script>
+<script src="src/route-solver.js"></script>
+<script src="src/scenes-route.js"></script>
+<script src="src/scenes-grover.js"></script>
+<script src="src/scenes-light.js"></script>
+<script src="src/poker-solver.js"></script>
+<script src="src/scenes-poker.js"></script>
+<script src="src/search-solver.js"></script>
+<script src="src/scenes-search.js"></script>
+<script src="src/secretary-solver.js"></script>
+<script src="src/scenes-secretary.js"></script>
+<script src="src/transport-solver.js"></script>
+<script src="src/scenes-transport.js"></script>
 <script src="src/walkers-game.js"></script>
 <script src="src/scenes-walkers.js"></script>
 <script src="src/neurotale-game.js"></script>
@@ -371,6 +396,15 @@
 <script src="src/hero-data.js"></script>
 <script src="src/hero-art.js"></script>
 <script src="src/scenes-hero.js"></script>
+<script src="src/surf-game.js"></script>
+<script src="src/surf-data.js"></script>
+<script src="src/scenes-surf.js"></script>
+<script src="src/mine-game.js"></script>
+<script src="src/mine-data.js"></script>
+<script src="src/scenes-mine.js"></script>
+<script src="src/plague-game.js"></script>
+<script src="src/plague-data.js"></script>
+<script src="src/scenes-plague.js"></script>
 <script src="src/hide-game.js"></script>
 <script src="src/hide-data.js"></script>
 <script src="src/scenes-hide.js"></script>
@@ -379,6 +413,7 @@
 <script src="src/garden-data.js"></script>
 <script src="src/scenes-garden.js"></script>
 <script src="src/garden-guide.js"></script>
+<script src="src/plague-guide.js"></script>
 <script src="src/scenes-worlds.js"></script>
 <script src="src/scenes-curves.js"></script>
 <script src="src/scenes-micro.js"></script>

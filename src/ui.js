@@ -153,7 +153,7 @@ window.createUI = function (app) {
   function fillGuide() {
     const id = app.scene.f.id; if (guideOf !== id) { guide = GUIDES[id].build(el); guideOf = id; $('guide-name').textContent = GUIDES[id].title; $('guide-body').replaceChildren(guide.root); }
     $('guide').scrollTop = 0; let last = -1;
-    const play = (now) => { if ($('guide').hidden) return; requestAnimationFrame(play); const t = Math.floor(now / 1000 * 12) / 12; if (t !== last) guide.draw(last = t); }; // картинки двигаются, только пока справка открыта
+    const play = (now) => { if ($('guide').hidden) return; requestAnimationFrame(play); const t = Math.floor(now / 1000 * 12) / 12; if (t !== last) guide.draw(last = t, app.scene.sim); }; // картинки двигаются, только пока справка открыта
     requestAnimationFrame(play);
   }
   function offerGuide() {

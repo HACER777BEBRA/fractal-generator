@@ -199,9 +199,46 @@ vec2 fetch(){ int id = gl_VertexID/6, k = gl_VertexID % 6; ivec2 at = ivec2(id %
     HEAD + CORNER + `flat out float vPix; ${extra} void main(){ vec2 o = fetch(), p = vA.xy; float turn = vA.z, size = vA.w; ${move} vAt = o; vPix = 1./max(size*uRes.y, .01);
   if (size <= 0.) gl_Position = vec4(9); else place(p + o.x*size*vec2(cos(turn), sin(turn)) + o.y*size*vec2(-sin(turn), cos(turn))); }`];
 
+  // Подписи. Буквы один раз рисует браузер системным шрифтом в сетку CELL × CELL, дальше это обычные картинки.
+  // Нужен новый знак — добавьте в CHARS
+  const CHARS = ' 0123456789АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюяё.,:+−—?%×', CELL = 48, COLS = 12, EM = 34;
+  let font = null;
+  function alphabet() {
+    if (font) return font;
+    const c = Object.assign(document.createElement('canvas'), { width: CELL * COLS, height: CELL * Math.ceil(CHARS.length / COLS) }), g = c.getContext('2d', { willReadFrequently: true }), glyphs = {};
+    g.font = `600 ${EM}px "Segoe UI", Roboto, system-ui, sans-serif`; g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    [...CHARS].forEach((ch, i) => { glyphs[ch] = [i, g.measureText(ch).width / EM]; g.fillText(ch, (i % COLS + 0.5) * CELL, (Math.floor(i / COLS) + 0.5) * CELL); });
+    const d = g.getImageData(0, 0, c.width, c.height).data, a = new Float32Array(d.length); for (let i = 0; i < d.length; i += 4) a[i] = d[i + 3] / 255;
+    return (font = { a, glyphs, w: c.width, h: c.height });
+  }
+  // Программа для подписей: color — цвет буквы, в vB.y лежит tint из say(). Девять проб на пиксель: иначе мелкие буквы рябят
+  const letter = (color = 'vec3(.86)', extra = '') => sprites(`vec2 at = (vec2(u.x, -u.y)*.5 + .5)*${CELL}., o = vec2(mod(vB.x, ${COLS}.), floor(vB.x/${COLS}.))*${CELL}.; float wide = pix*${CELL / 2}., m = 0.;
+    for (int k = 0; k < 9; k++) { vec2 q = clamp(at + (vec2(k % 3, k/3) - 1.)*wide/3. - .5, 0., ${CELL - 1.001}), i = floor(q), f = q - i; ivec2 b = ivec2(o + i);
+      m += mix(mix(texelFetch(uFont, b, 0).r, texelFetch(uFont, b + ivec2(1,0), 0).r, f.x), mix(texelFetch(uFont, b + ivec2(0,1), 0).r, texelFetch(uFont, b + ivec2(1,1), 0).r, f.x), f.y)/9.; }
+    vec3 c = ${color}; outColor = vec4(c*m*vB.z, m*min(1., vB.z));`, '', extra + 'uniform sampler2D uFont;\n');
+  // Писарь: say() копит подписи, draw() рисует их программой letter. side: −1 — от x вправо, 0 — посередине, 1 — до x.
+  // Длинная подпись сжимается до ширины fit
+  function writer(ctx, wide, max = 512) {
+    const F = alphabet(), list = figures(ctx, max), tex = ctx.data(F.w, F.h, F.a), blank = F.glyphs[' ']; let n = 0;
+    const width = (text) => { let w = 0; for (const ch of text) w += (F.glyphs[ch] || blank)[1]; return w; };
+    return {
+      say(text, x, y, h, tint = 0, light = 1, side = 0, fit = wide) {
+        const w = width(text), z = Math.min(h, fit / w); x -= w * z * (side + 1) / 2;
+        for (const ch of text) { const [i, a] = F.glyphs[ch] || blank; if (i && n < max) list.put(n++, x + a * z / 2, y, 0, z * CELL / EM / 2, i, tint, light, 0); x += a * z; }
+      },
+      // То же по центру, но если фраза не влезает, делит её на две строки: на телефоне одна вышла бы слишком мелкой
+      wrap(text, x, y, h, tint = 0, light = 1) {
+        if (width(text) * h * 0.8 <= wide) return this.say(text, x, y, h, tint, light);
+        let cut = -1; for (let i = 0; i < text.length; i++) if (text[i] === ' ' && Math.abs(i - text.length / 2) < Math.abs(cut - text.length / 2)) cut = i;
+        this.say(text.slice(0, cut), x, y, h, tint, light); this.say(text.slice(cut + 1), x, y - h * 1.2, h, tint, light);
+      },
+      draw(name, out) { ctx.run(name, out, {}, { uState: list.send(), uFont: tex }, { blend: 'over', tris: n * 6 }); n = 0; },
+    };
+  }
+
   // Название ноты по частоте
   const NOTES = ['до', 'до-диез', 'ре', 'ре-диез', 'ми', 'фа', 'фа-диез', 'соль', 'соль-диез', 'ля', 'ля-диез', 'си'];
   const note = (hz) => NOTES[((Math.round(12 * Math.log2(hz / 440)) + 9) % 12 + 12) % 12];
 
-  window.KIT = { note, figures, strokes, sprites, HEAD, FRAG, RANDOM, NOISE, LIT, TONE, FADE, BICUBIC, swap, push, plate, grid, polyline };
+  window.KIT = { note, figures, strokes, sprites, letter, writer, HEAD, FRAG, RANDOM, NOISE, LIT, TONE, FADE, BICUBIC, swap, push, plate, grid, polyline };
 })();

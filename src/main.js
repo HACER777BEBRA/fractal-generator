@@ -60,6 +60,7 @@ try { (function () {
     noise: { name: 'Случайный шум', weight: 1 },
     dream: { name: 'Сны нейросети', weight: 1 },
     learn: { name: 'Обучение нейросетей', weight: 1 },
+    chance: { name: 'Случай и расчёт', weight: 1 },
     flow: { name: 'Поток частиц', weight: 2 },
     life: { name: 'Самоорганизация', weight: 3 },
     wave: { name: 'Волны и свет', weight: 1 },
@@ -130,6 +131,8 @@ try { (function () {
   const inner = () => (buffers.g ? [buffers.g, ...buffers.color] : []);
   function ensureInner() {
     let fw = buffers.w, fh = buffers.h, k = 1;
+    // Сцена с fit() раскладывает себя заново под любое окно, обрезать у неё нечего
+    if (scene.sim && scene.sim.fit && Math.abs(scene.aspect - fw / fh) > 1e-4) scene.sim.fit(scene.aspect = fw / fh);
     if (scene.sim) {
       fh = Math.max(fh, fw / scene.aspect); fw = fh * scene.aspect; // закрывает всё окно, лишнее срежет crop()
       // Сцена с ctx.sized() считает основное там: уменьшаем этот расчёт, а готовый кадр оставляем полным
