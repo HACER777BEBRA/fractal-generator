@@ -59,6 +59,7 @@ try { (function () {
     city: { name: 'Архитектура', weight: 2 },
     noise: { name: 'Случайный шум', weight: 1 },
     dream: { name: 'Сны нейросети', weight: 1 },
+    learn: { name: 'Обучение нейросетей', weight: 1 },
     flow: { name: 'Поток частиц', weight: 2 },
     life: { name: 'Самоорганизация', weight: 3 },
     wave: { name: 'Волны и свет', weight: 1 },
@@ -588,6 +589,23 @@ try { (function () {
     grab() { if (!app.turnable) return; held = true; scene.glide = [0, 0]; },
     rotate(dx, dy) { if (app.turnable) rotate(dx, dy); },
     release(vx, vy) { held = false; turnedAt = performance.now(); if (app.turnable) scene.glide = [vx, vy]; },
+    // Нажатие на сцену: tap(x, y) получает точку в её координатах — центр в нуле, высота 1, y вверх
+    get tappable() { return !!(scene && scene.sim && scene.sim.tap); },
+    tap(x, y) {
+      if (!app.tappable) return;
+      const [cw, ch] = crop(scene); // края могут быть обрезаны, и точка окна — не та же доля картинки
+      scene.sim.tap((x / innerWidth - 0.5) * cw * scene.aspect, (0.5 - y / innerHeight) * ch);
+      turnedAt = performance.now(); // человек занят сценой: сразу не сменяем
+      if (paused) for (let i = 0; i < 2; i++) render();
+    },
+    // Рисование: сцена с полем pen получает весь путь указателя в тех же координатах. kind: down, move или up; ответ true — нажатие пришлось на то, что можно трогать
+    get drawable() { return !!(scene && scene.f.pen); },
+    pen(kind, x, y) {
+      if (!app.drawable || !scene.sim) return false;
+      const [cw, ch] = crop(scene), took = scene.sim.pen(kind, (x / innerWidth - 0.5) * cw * scene.aspect, (0.5 - y / innerHeight) * ch);
+      if (took) { turnedAt = performance.now(); if (paused) for (let i = kind === 'move' ? 1 : 12; i > 0; i--) render(); } // на паузе плавные изменения доводим до конца сами
+      return took;
+    },
     // Полёт: направление от клавиш, толчок колесом, места с кнопок (−1 — камера летит сама)
     get flying() { return !!(scene && scene.f.fly); },
     drive(push, fast) { input.push = push; input.fast = fast; turnedAt = performance.now(); },

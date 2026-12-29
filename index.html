@@ -11,7 +11,8 @@
   body.clean > :not(#view, #toast, #error) { display: none; }
   [hidden] { display: none !important; }
   canvas { display: block; width: 100vw; height: 100vh; }
-  body.turnable canvas { touch-action: none; }
+  body:is(.turnable, .drawable) canvas { touch-action: none; }
+  body.drawable:not(.idle, .clean) canvas { cursor: crosshair; }
   body.turnable:not(.idle, .clean) canvas { cursor: grab; }
   body.turnable.turning:not(.idle, .clean) canvas { cursor: grabbing; }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
@@ -48,6 +49,7 @@
   .cols h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--dim); }
   .cols li + li { margin-top: 7px; }
   #info-live { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  #info-live svg { width: 16px; height: 16px; margin-right: 8px; vertical-align: -2px; }
 
   .sheet { align-self: flex-end; margin: 0 20px 10px; width: min(560px, calc(100vw - 40px)); box-sizing: border-box; min-height: 0; flex: 0 1 auto; overflow: auto; padding: 18px 20px 20px; border-radius: 12px; background: rgba(9, 10, 16, .92); border: 1px solid var(--line); }
   .sheet h2 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
@@ -93,6 +95,34 @@
   #keys th[colspan] { padding-top: 10px; color: var(--dim); }
   #keys kbd { display: inline-block; min-width: 12px; padding: 0 5px; border-radius: 5px; background: rgba(255, 255, 255, .13); font: inherit; font-size: 13px; text-align: center; }
 
+  /* Справка по бойцам */
+  #guide { width: min(920px, calc(100vw - 40px)); font-size: 14px; line-height: 1.45; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .25) transparent; }
+  #guide { padding-top: 0; }
+  #guide header { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; margin: 0 -20px 2px; padding: 12px 12px 6px 20px; background: rgb(11, 12, 18); }
+  #guide h2 { margin: 0; }
+  #b-guide-close { width: 36px; height: 36px; border-radius: 8px; font-size: 22px; line-height: 1; }
+  #b-guide-close:hover { background: rgba(255, 255, 255, .13); }
+  #guide section + section { margin-top: 22px; }
+  #guide h3 { margin: 0; font-size: 16px; font-weight: 600; }
+  #guide section > p { margin: 0 0 10px; }
+  .units { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 10px; }
+  .units article { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 14px; padding: 12px 14px 14px 10px; border-radius: 10px; background: rgba(255, 255, 255, .06); }
+  .units canvas { width: 112px; height: 112px; border-radius: 8px; background: #3b4a42; image-rendering: pixelated; }
+  #guide section:nth-child(2) canvas { background: #474e57; }
+  .units h4 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; }
+  .units p { margin: 0 0 7px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+  .chips li { padding: 1px 8px; border-radius: 6px; background: rgba(255, 255, 255, .11); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .perks li + li { margin-top: 3px; }
+  .perks b { font-weight: 600; }
+  .perks .good { margin-top: 8px; }
+  .good b { color: #b9d88a; }
+  .bad b { color: #f0b27e; }
+  #guide dl { display: grid; grid-template-columns: minmax(110px, max-content) minmax(0, 1fr); gap: 5px 18px; margin: 6px 0 0; }
+  #guide dt { max-width: 220px; }
+  #guide dd { margin: 0; color: var(--dim); }
+  @media (max-width: 520px) { .units article { grid-template-columns: 76px minmax(0, 1fr); } .units canvas { width: 76px; height: 76px; } #guide dl { grid-template-columns: minmax(0, 1fr); gap: 1px; } #guide dd { margin-bottom: 7px; } }
+
   @media (max-width: 520px) { #tune .row, #tune .row:has(button#dice) { grid-template-columns: 104px minmax(0, 1fr) auto; } }
 
   #b-menu { position: fixed; left: 20px; top: 18px; padding: 10px 16px; border-radius: 10px; background: var(--glass); font-size: 14px; transition: opacity .4s; }
@@ -123,6 +153,29 @@
   .tile[aria-current="true"] i { box-shadow: 0 0 0 2px #fff; }
   .tile:focus-visible { outline-offset: -1px; border-radius: 8px; }
   #none { color: var(--dim); }
+  #tabs { display: flex; gap: 2px; margin: 0 20px 10px; padding: 3px; border-radius: 9px; background: rgba(255, 255, 255, .07); font-size: 14px; }
+  #tabs button { flex: 1; padding: 5px 10px; border-radius: 7px; color: var(--dim); }
+  #tabs button:hover { color: #fff; }
+  #tabs button[aria-selected="true"] { background: rgba(255, 255, 255, .16); color: #fff; }
+  #nets { flex: 1; min-height: 0; overflow: auto; padding: 0 20px 20px; font-size: 14px; line-height: 1.45; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .25) transparent; }
+  #nets[hidden], #scenes[hidden] { display: none; }
+  #nets h2 { margin: 24px 0 4px; font-size: 16px; font-weight: 600; }
+  #nets section:first-child h2 { margin-top: 4px; }
+  #nets section > p { margin: 0 0 8px; color: var(--dim); font-size: 13px; }
+  #nets details { border-top: 1px solid var(--line); }
+  #nets summary { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 0 12px; align-items: center; padding: 10px 0; cursor: pointer; list-style: none; }
+  #nets summary::-webkit-details-marker { display: none; }
+  #nets summary:hover b { text-decoration: underline; text-underline-offset: 3px; }
+  #nets summary:focus-visible { outline: 1px solid rgba(255, 255, 255, .6); outline-offset: -1px; border-radius: 6px; }
+  #nets summary img { width: 72px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: rgba(255, 255, 255, .06); }
+  #nets b { display: block; font-weight: 600; }
+  #nets summary small { display: block; font-size: 12px; color: var(--dim); }
+  #nets dl { margin: 0 0 10px; }
+  #nets dt { color: var(--dim); font-size: 12px; }
+  #nets dd { margin: 0 0 8px; }
+  #nets .go { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  #nets .go button { padding: 6px 12px; border-radius: 7px; background: rgba(255, 255, 255, .1); font-size: 13px; }
+  #nets .go button:hover { background: rgba(255, 255, 255, .18); }
   #menu footer { border-top: 1px solid var(--line); }
   #b-setup { width: 100%; padding: 12px 20px; text-align: left; font-size: 14px; }
   #setup { max-height: 52vh; overflow: auto; padding: 4px 20px 18px; font-size: 14px; }
@@ -160,7 +213,7 @@
     #tune .row { min-height: 42px; }
     #colors { gap: 6px; }
     #colors button { height: 30px; }
-    #dice, #reset, #b-setup, .pick button { min-height: 44px; }
+    #dice, #reset, #b-setup, .pick button, #tabs button, #nets .go button { min-height: 44px; }
     .pick button { min-width: 44px; }
     #groups label { min-height: 40px; }
     #seed, #find { font-size: 16px; }
@@ -183,7 +236,9 @@
 <button id="b-menu" aria-expanded="false" aria-controls="menu" title="Клавиша /">Меню</button>
 <aside id="menu" aria-label="Меню" inert>
   <header><input type="search" id="find" placeholder="Найти сцену" aria-label="Найти сцену" autocomplete="off" spellcheck="false"><button id="b-close" aria-label="Закрыть меню">×</button></header>
-  <div id="scenes"></div>
+  <div id="tabs" role="tablist" aria-label="Что показать в меню"><button role="tab" id="t-scenes" aria-controls="scenes" aria-selected="true">Сцены</button><button role="tab" id="t-nets" aria-controls="nets" aria-selected="false" tabindex="-1">Нейросети</button></div>
+  <div id="scenes" role="tabpanel" aria-labelledby="t-scenes"></div>
+  <div id="nets" role="tabpanel" aria-labelledby="t-nets" hidden></div>
   <footer>
     <button id="b-setup" aria-expanded="false" aria-controls="setup">Настройки</button>
     <div id="setup" hidden>
@@ -225,6 +280,7 @@
     <tr><th scope="row"><kbd>Пробел</kbd> <kbd>→</kbd></th><td>следующая сцена</td></tr>
     <tr><th scope="row"><kbd>/</kbd></th><td>меню</td></tr>
     <tr><th scope="row"><kbd>I</kbd></th><td>что это?</td></tr>
+    <tr><th scope="row"><kbd>B</kbd></th><td>справка, если она есть у сцены</td></tr>
     <tr><th scope="row"><kbd>G</kbd></th><td>параметры</td></tr>
     <tr><th scope="row"><kbd>S</kbd></th><td>сохранить в избранное</td></tr>
     <tr><th scope="row"><kbd>L</kbd></th><td>избранное</td></tr>
@@ -245,6 +301,11 @@
   </table>
 </section>
 
+<section id="guide" class="sheet" aria-labelledby="guide-name" hidden>
+  <header><h2 id="guide-name"></h2><button id="b-guide-close" aria-label="Закрыть справку">×</button></header>
+  <div id="guide-body"></div>
+</section>
+
 <section id="music" class="sheet" aria-label="Музыка" hidden>
   <h2>Реакция на музыку</h2>
   <p id="music-state"></p>
@@ -260,6 +321,7 @@
   <div id="stops" role="group" aria-label="Куда лететь" hidden></div>
   <div id="bar">
     <button id="b-info" aria-pressed="false" title="Клавиша I">Что это?</button>
+    <button id="b-guide" aria-expanded="false" aria-controls="guide" title="Клавиша B" hidden></button>
     <button id="b-save" title="Клавиша S">Сохранить</button>
     <button id="b-list" aria-expanded="false" title="Клавиша L">Избранное</button>
     <button id="b-tune" aria-expanded="false" title="Клавиша G">Параметры</button>
@@ -296,6 +358,21 @@
 <script src="src/scenes-rules.js"></script>
 <script src="src/scenes-growth.js"></script>
 <script src="src/scenes-society.js"></script>
+<script src="src/agar-game.js"></script>
+<script src="src/agar-data.js"></script>
+<script src="src/scenes-agar.js"></script>
+<script src="src/digits-net.js"></script>
+<script src="src/scenes-digits.js"></script>
+<script src="src/walkers-game.js"></script>
+<script src="src/scenes-walkers.js"></script>
+<script src="src/hide-game.js"></script>
+<script src="src/hide-data.js"></script>
+<script src="src/scenes-hide.js"></script>
+<script src="src/garden-art.js"></script>
+<script src="src/garden-game.js"></script>
+<script src="src/garden-data.js"></script>
+<script src="src/scenes-garden.js"></script>
+<script src="src/garden-guide.js"></script>
 <script src="src/scenes-worlds.js"></script>
 <script src="src/scenes-curves.js"></script>
 <script src="src/scenes-micro.js"></script>
@@ -315,6 +392,7 @@
 <script src="src/dream-reader-data.js"></script>
 <script src="src/scenes-dream-reader.js"></script>
 <script src="src/info.js"></script>
+<script src="src/nets.js"></script>
 <script src="src/knobs.js"></script>
 <script src="src/engine.js"></script>
 <script src="src/zoom.js"></script>

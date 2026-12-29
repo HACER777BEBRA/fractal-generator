@@ -2,8 +2,10 @@
 
 Генератор фракталов: страница с генеративной графикой на WebGL2. Чистые JavaScript и GLSL, без зависимостей и сборки.
 
-- [README.md](README.md) — что внутри, математика параметров, настройки графики.
-- [docs/controls.md](docs/controls.md) — управление и параметры адреса.
+- [README.md](README.md) — что внутри и ссылки на остальное. Держите его коротким, подробности — в `docs/`.
+- [docs/controls.md](docs/controls.md) — управление, настройки графики и параметры адреса.
+- [docs/catalog.md](docs/catalog.md) — все сцены по группам и методы расчёта.
+- [docs/networks.md](docs/networks.md) — все нейросети: архитектура и обучение.
 - [docs/build.md](docs/build.md) — запуск из исходников, сборка `.exe` и `.apk`.
 - [docs/architecture.md](docs/architecture.md) — как устроен показ. Прочитайте перед правкой `main.js`, `engine.js`, `zoom.js` или `shaders.js`.
 - [docs/scenes.md](docs/scenes.md) — как добавить или изменить сцену, полный список шагов.
@@ -57,7 +59,7 @@ node tools/build-apk.mjs      # собрать dist/FractalGenerator.apk (JDK и
 
 ## Документация
 
-Меняете поведение — обновите и текст: клавиши в окошке `#keys` в `index.html`, полёт в клетке в `docs/cell.md`, управление и параметры адреса в `docs/controls.md`, число сцен и методы расчёта в `README.md`, запуск и сборку в `docs/build.md`, устройство в `docs/architecture.md`, возможности `KIT`, `ctx` и параметров в `docs/scenes.md`.
+Меняете поведение — обновите и текст: клавиши в окошке `#keys` в `index.html`, полёт в клетке в `docs/cell.md`, управление и параметры адреса в `docs/controls.md`, число сцен в `README.md` и `docs/catalog.md`, методы расчёта в `docs/catalog.md`, нейросети в `src/nets.js` и `docs/networks.md`, запуск и сборку в `docs/build.md`, устройство в `docs/architecture.md`, возможности `KIT`, `ctx` и параметров в `docs/scenes.md`.
 
 ## Git
 

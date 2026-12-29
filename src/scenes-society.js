@@ -270,4 +270,94 @@
     };
   });
   SCENES[SCENES.length - 1].programs.copy = SCENES[SCENES.length - 3].programs.copy;
+
+  // --- Ястребы и голуби: стратегии поведения по Докинзу и Мейнарду Смиту ---------------------------------------
+  // 1 ястреб, 2 голубь, 3 отпорник, 4 задира, 5 испытатель; 0 — место свободно
+  const TRIBES = [['ястребы и голуби', [1, 2]], ['и отпорники', [1, 2, 3]], ['и задиры', [1, 2, 4]], ['все пятеро', [1, 2, 3, 4, 5]]];
+  // Имя, сдвиг цвета по палитре, название фигуры и её контур для панели: клетка от −0,5 до 0,5. Те же фигуры рисует shape() в шейдере
+  const BEASTS = [null,
+    ['ястребы', 0, 'звезда', 'M0-.5Q.08-.08 .5 0Q.08 .08 0 .5Q-.08 .08-.5 0Q-.08-.08 0-.5Z'],
+    ['голуби', 3 / 6, 'круг', 'M-.36 0A.36 .36 0 1 1 .36 0A.36 .36 0 1 1-.36 0Z'],
+    ['отпорники', 5 / 6, 'квадрат', 'M-.33-.33H.33V.33H-.33Z'],
+    ['задиры', 1 / 6, 'треугольник', 'M0-.45L.44 .3H-.44Z'],
+    ['испытатели', 2 / 6, 'кольцо', 'M-.4 0A.4 .4 0 1 1 .4 0A.4 .4 0 1 1-.4 0ZM-.2 0A.2 .2 0 1 0 .2 0A.2 .2 0 1 0-.2 0Z']];
+  push({ id: 'hawks-doves', name: 'Ястребы и голуби', group: 'life', duration: 60 }, {
+    look: [FRAG + `uniform sampler2D uState;
+      float hueOf(float k){ return uPhase + (${BEASTS.slice(1, 5).map((b, i) => `k < ${i + 1}.5 ? ${b[1].toFixed(4)} : `).join('')}${BEASTS[5][1].toFixed(4)}); }
+      float shape(float k, vec2 f){ // меньше нуля — внутри фигуры
+        if (k < 1.5) { vec2 q = sqrt(abs(f)); return (q.x + q.y - .86)*.5; }
+        if (k < 2.5) return length(f) - .36;
+        if (k < 3.5) return max(abs(f.x), abs(f.y)) - .33;
+        if (k < 4.5) return max(abs(f.x)*.88 + f.y*.47, -f.y) - .27;
+        return abs(length(f) - .28) - .1; }
+      void main(){ ivec2 n = textureSize(uState, 0); vec2 p = gl_FragCoord.xy/uRes*vec2(n), i = floor(p), f = p - i - .5; vec4 c = texelFetch(uState, ivec2(i), 0);
+        vec3 land = vec3(0); float sum = 0., heat = 0.; // земля под ногами — смесь цветов соседей
+        for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { vec4 a = texelFetch(uState, (ivec2(i) + ivec2(x,y) + n) % n, 0); vec2 d = vec2(x,y) - f; float w = exp(-dot(d,d)*.8);
+          land += palette(hueOf(a.x))*a.w*w; heat += a.z*exp(-dot(d,d)*2.); sum += w; }
+        vec3 o = land/sum*(.09 + .3*heat*(1. + uBass)); // драка светится цветом бойцов: по нему их узнают в панели
+       
+        float size = max(c.w, .05)*(.75 + .4*c.y), px = float(n.y)/uRes.y, in_ = smoothstep(px*.7, -px*.7, shape(c.x, f/size)*size)*step(.06, c.w);
+        o = mix(o, pow(bright(hueOf(c.x)), vec3(1.5))*(.06 + .5*c.y*c.y + .6*c.z), in_); outColor = vec4(o, 1.); }`],
+  }, (ctx, s) => {
+    const h = 108, w = Math.round(h * ctx.w / ctx.h), n = w * h, kind = new Uint8Array(n), luck = new Float32Array(n), a = new Float32Array(n * 4), uState = ctx.data(w, h, a);
+    const own = Math.floor(s.rand() * TRIBES.length), who = TRIBES[s.knob('who', own, TRIBES.map((t) => t[0]))][1], some = () => who[Math.floor(s.rand() * who.length)];
+    const near = (i, d) => { const x = i % w, y = i - x; return d === 0 ? y + (x + 1) % w : d === 1 ? y + (x + w - 1) % w : d === 2 ? (i + w) % n : (i + n - w) % n; };
+    const born = (i, k) => { kind[i] = k; luck[i] = 100; a[i * 4] = k; a[i * 4 + 3] = 0; };
+    // Начинаем с пятен: каждому месту достаётся стратегия ближайшего семени
+    const seeds = Array.from({ length: who.length * 14 }, (_, j) => [s.rand() * w, s.rand() * h, who[j % who.length]]);
+    for (let i = 0; i < n; i++) {
+      let best = 1e9, k = 0;
+      for (const [x, y, tribe] of seeds) { let dx = Math.abs(x - i % w), dy = Math.abs(y - Math.floor(i / w)); dx = Math.min(dx, w - dx); dy = Math.min(dy, h - dy); const d = dx * dx + dy * dy; if (d < best) { best = d; k = tribe; } }
+      born(i, k);
+    }
+    let PRIZE = 50, WOUND = 100, CHANGE = 1, wait = 0, fights = 0, seen = 0, clock = 0; const DISPLAY = 10, weight = [0, 0, 0, 0];
+    // Удача — недавние выигрыши и потери. Чем её больше, тем чаще потомок занимает свободное место рядом
+    const settle = (i) => {
+      let sum = 0; for (let d = 0; d < 4; d++) { const j = near(i, d); sum += weight[d] = kind[j] ? luck[j] * luck[j] : 0; }
+      if (!sum) { if (s.rand() < 0.01) born(i, some()); return; }
+      let r = s.rand() * sum, d = 0; while (d < 3 && (r -= weight[d]) > 0) d++;
+      const k = kind[near(i, d)]; if (k) born(i, s.rand() < 0.002 * CHANGE ? some() : k);
+    };
+    const meet = (i, j) => {
+      const p = kind[i], q = kind[j], first = s.rand() < 0.5; let win = first, x = 0, y = 0;
+      const P = p === 1 || p === 4 || (p === 5 && s.rand() < 0.2), Q = q === 1 || q === 4 || (q === 5 && s.rand() < 0.2); // кто лезет первым
+      if (!P && !Q) { x = y = -DISPLAY; } // оба только пугают и теряют время
+      else {
+        const bold = P || p === 3 || p === 5, brave = Q || q === 3 || q === 5; // отпорник и испытатель отвечают на удар
+        if (!bold || !brave) win = bold;
+        else if (p === 4 || q === 4) { if (p !== q) win = q === 4; } // задира бежит от того, кто не испугался
+        else { if (win) y = -WOUND; else x = -WOUND; a[i * 4 + 2] = a[j * 4 + 2] = 1; fights++; }
+      }
+      if (win) x += PRIZE; else y += PRIZE;
+      luck[i] += x * 0.5; luck[j] += y * 0.5;
+      if (luck[i] <= 0) kind[i] = 0; if (luck[j] <= 0) kind[j] = 0;
+    };
+    const live = () => {
+      const i = Math.floor(s.rand() * n); if (!kind[i]) { settle(i); return; }
+      luck[i] += (100 - luck[i]) * 0.1; if (s.rand() < 0.04) { kind[i] = 0; return; }
+      const j = near(i, Math.floor(s.rand() * 4)); if (!kind[j]) return;
+      if (s.rand() < 0.1) { // разошлись, поменявшись местами
+        const k = kind[i], l = luck[i]; kind[i] = kind[j]; luck[i] = luck[j]; kind[j] = k; luck[j] = l; a[i * 4] = kind[i]; a[j * 4] = k;
+      } else meet(i, j);
+    };
+    const land = () => { // чужаки: проверка, устоит ли сложившийся порядок
+      const x = s.rand() * w, y = s.rand() * h, r = 5 + s.rand() * 5, k = some();
+      for (let v = -10; v <= 10; v++) for (let u = -10; u <= 10; u++) if (u * u + v * v < r * r) born((Math.floor(y + v) + h) % h * w + (Math.floor(x + u) + w) % w, k);
+    };
+    const PART = Math.ceil(n / 9), part = () => {
+      PRIZE = s.knob('prize', 50); WOUND = s.knob('wound', 100); CHANGE = s.knob('change', 1);
+      for (let q = 0; q < PART; q++) live();
+      if ((wait += CHANGE) > 420) { wait = 0; land(); }
+      if (++clock % 60 === 0) { seen = fights; fights = 0; }
+      for (let i = 0, j = 0; i < n; i++, j += 4) { a[j + 1] = Math.min(luck[i] / 200, 1); a[j + 2] *= 0.86; a[j + 3] += ((kind[i] ? 1 : 0) - a[j + 3]) * 0.2; }
+    };
+    return {
+      warm: [60, part], step: part,
+      draw(out) { ctx.write(uState, a); ctx.run('look', out.color, {}, { uState }); },
+      facts: () => {
+        const c = [0, 0, 0, 0, 0, 0]; for (const k of kind) c[k]++;
+        return [...who.map((k) => { const [name, hue, label, icon] = BEASTS[k]; return { icon, label, hue, text: `${name}: ${Math.round(c[k] / (n - c[0]) * 100)} %` }; }), `тяжёлых драк за секунду: ${seen.toLocaleString('ru')}`];
+      },
+    };
+  });
 })();

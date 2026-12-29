@@ -73,10 +73,31 @@ window.createUI = function (app) {
     $('info-facts').replaceChildren(...info.facts.map((t) => el('li', t)));
     updateLive();
   }
+  // Цвет палитры, как bright() в шейдерах, но чуть насыщеннее, — чтобы значок совпадал с фигурами на экране
+  function brightCss(s, t) {
+    const p = s.palette, at = ((t % 1) + 1) % 1 * 6, i = Math.floor(at) % 6, f = at - Math.floor(at), k = f * f * (3 - 2 * f);
+    const c = [0, 1, 2].map((j) => p[i * 3 + j] * (1 - k) + p[(i + 1) % 6 * 3 + j] * k + 0.03), top = Math.max(...c, 0.3);
+    return `rgb(${c.map((v) => Math.round(255 * (v / top) ** (1.5 / 2.2))).join(' ')})`;
+  }
+  // Строка сцены — текст или { text, icon, label, hue }: контур фигуры, её название и сдвиг цвета
+  function fillFact(li, fact) {
+    const { text, icon = '', label = '', hue = 0 } = typeof fact === 'string' ? { text: fact } : fact;
+    if ((li.dataset.icon || '') !== icon) {
+      li.replaceChildren(); li.dataset.icon = icon;
+      if (icon) {
+        const make = (tag, o) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in o) e.setAttribute(k, o[k]); return e; };
+        const svg = make('svg', { viewBox: '-.5 -.5 1 1', role: 'img', 'aria-label': label });
+        svg.append(make('path', { d: icon })); li.append(svg, el('span'));
+      }
+    }
+    const box = icon ? li.lastChild : li;
+    if (box.textContent !== text) box.textContent = text;
+    if (icon) li.firstChild.style.fill = brightCss(app.scene, app.scene.phase + hue);
+  }
   function updateLive() {
     const list = $('info-live'), items = liveFacts();
     while (list.children.length > items.length) list.lastChild.remove();
-    items.forEach((t, i) => { const li = list.children[i] || list.appendChild(el('li')); if (li.textContent !== t) li.textContent = t; });
+    items.forEach((t, i) => { fillFact(list.children[i] || list.appendChild(el('li')), t); });
     $('now').hidden = !items.length;
   }
   function setInfo(on) {
@@ -97,7 +118,7 @@ window.createUI = function (app) {
   function updateCaption() {
     const s = app.scene;
     $('caption-name').textContent = s.f.name;
-    $('caption-note').textContent = s.sim ? app.GROUPS[s.f.group].name : `×${power(Math.pow(2, s.zoom))}`;
+    $('caption-note').textContent = s.sim ? app.GROUPS[s.f.group].name + (s.f.pen && !quiet ? ` — ${s.f.pen}` : '') : `×${power(Math.pow(2, s.zoom))}`;
   }
 
   // ---------- Показатели для отладки ----------
@@ -117,14 +138,27 @@ window.createUI = function (app) {
   }
 
   // ---------- Выдвижные списки: избранное и музыка ----------
-  const sheets = { tune: [$('tune'), $('b-tune')], keys: [$('keys'), $('b-keys')], favorites: [$('favorites'), $('b-list')], music: [$('music'), $('b-music')] };
+  const sheets = { tune: [$('tune'), $('b-tune')], keys: [$('keys'), $('b-keys')], favorites: [$('favorites'), $('b-list')], music: [$('music'), $('b-music')], guide: [$('guide'), $('b-guide')] };
   function closeSheets() { for (const [sheet, button] of Object.values(sheets)) { sheet.hidden = true; button.setAttribute('aria-expanded', false); } app.configure({ hold: false }); }
   function toggleSheet(name) {
     const [sheet, button] = sheets[name], open = sheet.hidden;
     closeSheets();
     if (!open) return;
-    if (name === 'favorites') fillFavorites(); else if (name === 'music') fillMusic(); else { if (name === 'tune') fillTune(); app.configure({ hold: true }); } // из окошка с клавишами вернутся к параметрам той же сцены
+    if (name === 'favorites') fillFavorites(); else if (name === 'music') fillMusic(); else if (name === 'guide') { fillGuide(); app.configure({ hold: true }); } else { if (name === 'tune') fillTune(); app.configure({ hold: true }); } // из окошка с клавишами вернутся к параметрам той же сцены
     sheet.hidden = false; button.setAttribute('aria-expanded', true); awake();
+  }
+
+  // Справка есть не у всех сцен: кнопку показываем, только если сцена добавила себя в GUIDES
+  let guide = null, guideOf = null;
+  function fillGuide() {
+    const id = app.scene.f.id; if (guideOf !== id) { guide = GUIDES[id].build(el); guideOf = id; $('guide-name').textContent = GUIDES[id].title; $('guide-body').replaceChildren(guide.root); }
+    $('guide').scrollTop = 0; let last = -1;
+    const play = (now) => { if ($('guide').hidden) return; requestAnimationFrame(play); const t = Math.floor(now / 1000 * 12) / 12; if (t !== last) guide.draw(last = t); }; // картинки двигаются, только пока справка открыта
+    requestAnimationFrame(play);
+  }
+  function offerGuide() {
+    const g = GUIDES[app.scene.f.id]; $('b-guide').hidden = !g; if (g) $('b-guide').textContent = g.title;
+    if (!$('guide').hidden && guideOf !== app.scene.f.id) closeSheets();
   }
 
   // Та же сцена с другими настройками — отдельная запись
@@ -227,14 +261,42 @@ window.createUI = function (app) {
 
   $('b-keys').hidden = touch; // на телефоне нажимать нечего
   $('b-keys').onclick = (e) => { toggleSheet('keys'); if (!e.detail) $('b-back').focus(); }; // открыли с клавиатуры — фокус не теряется
+  $('b-guide').onclick = (e) => { toggleSheet('guide'); if (!e.detail && !$('guide').hidden) $('b-guide-close').focus(); };
+  $('b-guide-close').onclick = (e) => { closeSheets(); if (!e.detail) $('b-guide').focus(); };
   $('b-back').onclick = (e) => { toggleSheet('tune'); if (!e.detail) $('b-keys').focus(); };
 
   // ---------- Меню слева: поиск, превью, настройки ----------
   const plain = (t) => t.toLowerCase().replace(/ё/g, 'е');
   const AUTOMATA = ['smoothlife', 'langton', 'crystal', 'margolus', 'wolfram', 'conway', 'cyclic', 'ising', 'forest', 'snowflake', 'lenia', 'sandpile',
-    'brain', 'wireworld', 'sand', 'day-night', 'growth', 'fredkin', 'rug', 'worms', 'traffic', 'wator']; // находятся по слову «автомат»
+    'brain', 'wireworld', 'sand', 'day-night', 'growth', 'fredkin', 'rug', 'worms', 'traffic', 'wator', 'hawks-doves']; // находятся по слову «автомат»
   const find = $('find'), tiles = [];
   let menuOn = false;
+  function pick(id) { if (app.paused) pause(); if (!app.cfg.lock) setLock(true); openScene({ id }); } // выбрали сами — значит, хотят смотреть именно её
+  // Вкладка «Нейросети»: содержание лежит в nets.js
+  function buildNets() {
+    for (const group of NETS) {
+      const section = el('section'); section.append(el('h2', group.name), el('p', group.about));
+      for (const net of group.nets) {
+        const box = el('details'), head = el('summary'), img = el('img'), title = el('span'), list = el('dl'), go = el('div', '', 'go');
+        img.loading = 'lazy'; img.alt = ''; img.src = `previews/${net.scenes[0]}.webp`;
+        title.append(el('b', net.name), el('small', net.shape)); head.append(img, title);
+        for (const [what, text] of [['Весов', net.weights], ...net.rows]) list.append(el('dt', what), el('dd', text));
+        for (const id of net.scenes) { const b = el('button', `Открыть «${app.CATALOG.find((f) => f.id === id).name}»`); b.onclick = (e) => { pick(id); if (e.detail) b.blur(); }; go.append(b); }
+        box.append(head, list, go); section.append(box);
+      }
+      $('nets').append(section);
+    }
+  }
+  const TABS = ['scenes', 'nets'];
+  function setTab(name) {
+    if (name === 'nets' && !$('nets').children.length) buildNets();
+    for (const t of TABS) { const on = t === name; $(t).hidden = !on; $(`t-${t}`).setAttribute('aria-selected', on); $(`t-${t}`).tabIndex = on ? 0 : -1; }
+    if (name === 'scenes' && tiles.length) markCurrent(true);
+  }
+  for (const [i, t] of TABS.entries()) {
+    $(`t-${t}`).onclick = () => setTab(t);
+    $(`t-${t}`).onkeydown = (e) => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); e.stopPropagation(); const to = TABS[1 - i]; setTab(to); $(`t-${to}`).focus(); }; // иначе стрелка сменила бы сцену
+  }
   function buildMenu() {
     for (const g in app.GROUPS) {
       const list = app.CATALOG.filter((f) => f.group === g);
@@ -245,7 +307,7 @@ window.createUI = function (app) {
         const tile = el('button', '', 'tile'), frame = el('i'), img = el('img'), info = INFO[f.id] || {};
         img.loading = 'lazy'; img.alt = ''; img.src = `previews/${f.id}.webp`; img.onerror = () => img.remove(); // нет превью — останется пустая рамка
         frame.append(img); tile.append(frame, f.name);
-        tile.onclick = (e) => { if (app.paused) pause(); openScene({ id: f.id }); if (e.detail) tile.blur(); };
+        tile.onclick = (e) => { pick(f.id); if (e.detail) tile.blur(); };
         box.append(tile);
         tiles.push({ f, tile, section, count, name: plain(`${f.name} ${app.GROUPS[g].name} ${f.id}${AUTOMATA.includes(f.id) ? ' клеточный автомат' : ''}${hears(f) ? ' музыка' : ''}${f.fly ? ' летать управлять камерой' : f.turns ? ' крутить' : ''}`), text: plain(`${info.text || ''} ${info.rule || ''}`) });
       }
@@ -275,7 +337,7 @@ window.createUI = function (app) {
     if (on) { fillSetup(); markCurrent(true); if (!touch) { find.focus({ preventScroll: true }); find.select(); } } else if ($('menu').contains(document.activeElement)) document.activeElement.blur();
     awake();
   }
-  find.oninput = () => { search(); $('scenes').scrollTop = 0; };
+  find.oninput = () => { if ($('scenes').hidden) setTab('scenes'); /* ищем только сцены */ search(); $('scenes').scrollTop = 0; };
   find.onkeydown = (e) => { if (e.key === 'Enter') { const hit = search()[0]; if (hit && find.value.trim()) hit.tile.click(); } };
   $('b-menu').onclick = () => setMenu(true);
   $('b-close').onclick = () => setMenu(false);
@@ -330,10 +392,11 @@ window.createUI = function (app) {
   function fullscreen() { if (inApp) return; if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); }
   function pause() { app.togglePause(); $('b-pause').textContent = app.paused ? 'Продолжить' : 'Пауза'; updateStats(); }
   function next() { if (app.paused) pause(); app.next(); }
-  function lock() { // сцена не сменится сама, вручную — можно
-    app.configure({ lock: !app.cfg.lock }); $('b-lock').setAttribute('aria-pressed', app.cfg.lock);
-    say(app.cfg.lock ? 'Сцена не сменится сама' : 'Сцены снова сменяются');
+  function setLock(on) { // сцена не сменится сама, вручную — можно
+    app.configure({ lock: on }); $('b-lock').setAttribute('aria-pressed', on);
+    say(on ? 'Сцена не сменится сама' : 'Сцены снова сменяются');
   }
+  const lock = () => setLock(!app.cfg.lock);
   function setClean(on) { // спрятать всё, кроме сцены
     if (on) { closeSheets(); if (menuOn) setMenu(false); say(touch ? 'Вернуть кнопки: коснитесь экрана' : 'Вернуть кнопки: щелчок или клавиша H'); }
     body.classList.toggle('clean', on);
@@ -354,8 +417,13 @@ window.createUI = function (app) {
   if (!quiet) {
     addEventListener('mousemove', () => { if (!app.scene) return; awake(); if (!infoOn) showCaption(); });
     addEventListener('focusin', awake);
-    app.canvas.addEventListener('click', () => { if (dragged) return; if (body.classList.contains('clean')) { setClean(false); return; } closeSheets(); if (menuOn) setMenu(false); });
-    app.canvas.addEventListener('dblclick', () => { if (!dragged) fullscreen(); });
+    app.canvas.addEventListener('click', (e) => {
+      if (dragged) return; if (body.classList.contains('clean')) { setClean(false); return; }
+      const open = menuOn || Object.values(sheets).some(([sheet]) => !sheet.hidden); // первое нажатие только закрывает окна
+      closeSheets(); if (menuOn) setMenu(false);
+      if (!open) app.tap(e.clientX, e.clientY);
+    });
+    app.canvas.addEventListener('dblclick', () => { if (!dragged && !app.tappable) fullscreen(); });
     // Поворот сцены: потянуть мышью или пальцем. Короткое движение остаётся щелчком
     let drag = null, dragged = false;
     app.canvas.addEventListener('wheel', (e) => { if (!app.flying || e.ctrlKey) return; e.preventDefault(); app.thrust(-Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 100) * 0.9); }, { passive: false });
@@ -385,6 +453,14 @@ window.createUI = function (app) {
       drag.x = e.clientX; drag.y = e.clientY; drag.trail.push([performance.now(), dx, dy]);
       app.rotate(dx, dy);
     });
+    // Рисование: сцена сама решает, взять ли нажатие. Взятое не считается щелчком и не закрывает окна
+    let pen = null;
+    app.canvas.addEventListener('pointerdown', (e) => {
+      if (!e.isPrimary || e.button || body.classList.contains('clean') || !app.pen('down', e.clientX, e.clientY)) return;
+      pen = e.pointerId; dragged = true; app.canvas.setPointerCapture(pen);
+    });
+    app.canvas.addEventListener('pointermove', (e) => { if (e.pointerId === pen) for (const m of e.getCoalescedEvents?.().concat(e) || [e]) app.pen('move', m.clientX, m.clientY); });
+    for (const type of ['pointerup', 'pointercancel']) app.canvas.addEventListener(type, (e) => { if (e.pointerId !== pen) return; pen = null; app.pen('up', e.clientX, e.clientY); });
     const drop = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
       const last = drag.trail.filter(([t]) => performance.now() - t < 80), sum = (i) => Math.max(-4, Math.min(4, last.reduce((a, m) => a + m[i], 0) / 0.08)); // задержали перед отпусканием — инерции нет
@@ -394,10 +470,10 @@ window.createUI = function (app) {
     app.canvas.addEventListener('pointerup', drop);
     app.canvas.addEventListener('pointercancel', drop);
     const keys = {
-      Space: next, ArrowRight: next, KeyI: actions['b-info'], KeyS: saveFavorite, KeyL: actions['b-list'], KeyM: actions['b-music'], KeyG: actions['b-tune'], KeyP: pause, KeyK: lock, KeyF: fullscreen, KeyH: () => setClean(!body.classList.contains('clean')),
+      Space: next, ArrowRight: next, KeyI: actions['b-info'], KeyS: saveFavorite, KeyL: actions['b-list'], KeyM: actions['b-music'], KeyG: actions['b-tune'], KeyB: () => { if (GUIDES[app.scene.f.id]) toggleSheet('guide'); }, KeyP: pause, KeyK: lock, KeyF: fullscreen, KeyH: () => setClean(!body.classList.contains('clean')),
       KeyC: () => app.nextPalette(), ArrowUp: () => app.faster(1.25), ArrowDown: () => app.faster(0.8), Escape: () => { closeSheets(); if (menuOn) setMenu(false); }, Slash: () => setMenu(!menuOn),
     };
-    const opens = ['KeyI', 'KeyL', 'KeyM', 'KeyG', 'Slash', 'Escape']; // этим клавишам нужен интерфейс
+    const opens = ['KeyI', 'KeyL', 'KeyM', 'KeyG', 'KeyB', 'Slash', 'Escape']; // этим клавишам нужен интерфейс
     // W A S D важнее обычных клавиш, но только в сценах, где камерой управляют
     addEventListener('keydown', (e) => {
       if (!app.flying || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.('input:not([type="range"]), select')) return;
@@ -413,7 +489,7 @@ window.createUI = function (app) {
       if (!app.scene || e.ctrlKey || e.altKey || e.metaKey || !keys[e.code]) return;
       if ((e.target === find || e.target === seed || e.target.closest('select')) && e.code !== 'Escape') return; // здесь клавиши печатают
       if (e.target.type === 'range' && e.code.startsWith('Arrow')) return; // стрелки двигают ползунок
-      if (e.code === 'Space' && e.target.closest('button, input')) return; // пробел на кнопке нажимает её
+      if (e.code === 'Space' && e.target.closest('button, input, summary')) return; // пробел на кнопке нажимает её
       if (e.repeat && !e.code.startsWith('Arrow')) return;
       e.preventDefault(); if (opens.includes(e.code) && body.classList.contains('clean')) setClean(false); keys[e.code]();
     });
@@ -421,7 +497,7 @@ window.createUI = function (app) {
 
   let lastTick = 0;
   return {
-    sceneChanged() { body.classList.toggle('turnable', app.turnable); stopFlying(); fillStops(); updateCaption(); if (menuOn) markCurrent(); if (!$('tune').hidden) fillTune(); showCaption(); if (infoOn) { if (!panel.classList.contains('on')) setInfo(true); else fillInfo(); } },
+    sceneChanged() { body.classList.toggle('turnable', app.turnable); body.classList.toggle('drawable', app.drawable); stopFlying(); fillStops(); offerGuide(); updateCaption(); if (menuOn) markCurrent(); if (!$('tune').hidden) fillTune(); showCaption(); if (infoOn) { if (!panel.classList.contains('on')) setInfo(true); else fillInfo(); } },
     tick(now) {
       if (now - lastTick < 200) return;
       lastTick = now; updateCaption(); updateStats(); markStop();

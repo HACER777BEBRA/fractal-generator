@@ -9,6 +9,7 @@
 //   s.knob(ключ, обычное значение, имена?) — число, которое можно менять в «Параметрах»; список — в knobs.js
 //   s.view — поворот мышью [вбок, вверх] в радианах, в шейдерах uGaze; у сцены должно быть поле turns
 //   fly: true — камерой управляет человек: create() возвращает ещё fly(dt, input, paused), go(i), stops, stop и busy()
+//   pen: 'что рисовать' — по сцене можно рисовать: create() возвращает ещё pen(kind, x, y)
 //   s.link(p) — подставить в p то, что выбрано в «Параметрах»
 (function () {
   'use strict';
@@ -98,7 +99,7 @@ vec4 bicubic(sampler2D t, vec2 q){
   const swap = (make) => { const p = { a: make(), b: make() }; p.flip = () => { [p.a, p.b] = [p.b, p.a]; }; return p; };
 
   window.SCENES = [];
-  const push = (d, programs, create) => SCENES.push({ id: d.id, name: d.name, group: d.group, duration: d.duration || 45, turns: d.turns, fly: d.fly, programs, create });
+  const push = (d, programs, create) => SCENES.push({ id: d.id, name: d.name, group: d.group, duration: d.duration || 45, turns: d.turns, fly: d.fly, pen: d.pen, programs, create });
 
   // ---------- Заготовки сцен. params(s) — числа показа, tick(p, t) меняет их по ходу ----------
   // Картинка-формула. relief — через LIT, part — считать в уменьшенном размере

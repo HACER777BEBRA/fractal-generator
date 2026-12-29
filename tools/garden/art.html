@@ -1,0 +1,43 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Нейронки против растений: эскиз</title>
+<style>body{margin:0;background:#1b2024;color:#d5d6cb;font:15px system-ui,sans-serif}main{width:1200px;margin:auto;padding:20px 0}h1{font-size:20px;margin:0 0 12px}canvas{display:block;image-rendering:pixelated}.hud,.names{display:flex;justify-content:space-between;padding:8px 4px}.names span{width:300px;text-align:center}.p{color:#a9c46a}.r{color:#e6a064}</style>
+<main><h1>Нейронки против растений: эскиз</h1><div class="hud"><b class="p">Роса 175</b><span>до дождя 1:24</span><b class="r">Заряд 125</b></div>
+<canvas id="field" width="1200" height="624" style="width:1200px;height:624px"></canvas><canvas id="sheet" width="1200" height="608" style="width:1200px;height:608px;margin-top:16px"></canvas>
+<div class="names"><span class="p">Росянка</span><span class="p">Огурец</span><span class="p">Баобаб</span><span class="p">Вьюнок</span></div><div class="names"><span class="r">Динамо</span><span class="r">Жестянка</span><span class="r">Каток</span><span class="r">Прыгун</span></div></main>
+<script src="../../src/garden-art.js"></script>
+<script>
+// Эскиз для согласования вида: поле 5×9 с расставленными бойцами и все восемь крупно. Всё рисуется в мелких точках и увеличивается без сглаживания
+'use strict';
+const { SIZE, FOOT, draw, hash, smooth, BAYER, list } = GARDEN_ART, F = document.getElementById('field').getContext('2d'), Q = document.getElementById('sheet').getContext('2d');
+const W = 600, H = 312, CW = 58, CH = 50, X0 = 46, Y0 = 56, front = [5, 4, 6, 4, 5], hex = (s) => s.split(' ').map((h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)));
+const SOIL = hex('23352c 2b4031 344b35 3e5739 4a643e 5a7346 6d8450'), IRON = hex('2c333b 353d45 3f474f 495159 545b61 62686b 757a79'), SKY = hex('5c7488 71889a 8c9ca3 aeb0a6 cdbf9f e3cd9c');
+const ground = new ImageData(W, H);
+function px(x, y, ramp, v) { if (x < 0 || y < 0 || x >= W || y >= H) return; const n = ramp.length, c = ramp[Math.min(n - 1, Math.max(0, Math.floor((v + BAYER[(y & 3) * 4 + (x & 3)] * 0.1) * n)))], i = (y * W + x) * 4; ground.data.set([...c, 255], i); }
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  const r = Math.floor((y - Y0) / CH), edge = X0 + (front[Math.min(4, Math.max(0, r))] ) * CW + (smooth(y * 0.22, 5) - 0.5) * 16 + (hash(x >> 1, y >> 1) - 0.5) * 7;
+  if (y < Y0 - 6) { // лес слева, завод справа
+    const b = Math.floor(x / 27), roof = 12 + hash(b, 6) * 22, sun = Math.hypot(x - 296, y - 18), far = 30 + smooth(x * 0.025, 3) * 14, near = 42 + smooth(x * 0.04 + 7, 8) * 9 - smooth(x * 0.45, 2) * 5;
+    const cloud = smooth(x * 0.035, y * 0.11 + 20) * 0.7 + smooth(x * 0.11, y * 0.25) * 0.3 - Math.abs(y - 17) * 0.008; // облака: из них потом и пойдёт дождь
+    if (sun < 10) { px(x, y, hex('e8b968 f3d08a fae6b4'), 1 - sun / 12); continue; }
+    if (x > 325 && y > 50 - roof) { const lamp = y % 6 > 3 && x % 7 > 3; px(x, y, lamp ? hex('b98f58 e3bd7c') : hex(['6b5450 7a605a', '4f626c 5c717a', '75664f 857459'][b % 3]), lamp ? hash(x / 7 | 0, y / 6 | 0) : x % 27 < 20 ? 0.8 : 0.2); continue; }
+    if (x < 318 && y > near) { px(x, y, hex('2c4438 36523e 456446 58754c'), 0.35 + (near + 10 - y) * 0.03 + (hash(x, y) - 0.5) * 0.35); continue; } if (y > far) { px(x, y, hex('667f7e 768d86 8a9b8c'), 0.7 - (y - far) * 0.03); continue; }
+    if (cloud > 0.56) { px(x, y, hex('a9a9a4 c9bfa9 e6d6b4'), (cloud - 0.5) * 5); continue; } px(x, y, SKY, 0.12 + y / 80 + Math.max(0, 0.4 - sun / 90)); continue; }
+  const cy = ((y - Y0) % CH + CH) % CH, cx = ((x - X0) % CW + CW) % CW, inside = y >= Y0 && y < Y0 + 5 * CH, line = inside && x >= X0 && x < X0 + 9 * CW && (cy === 0 || cx === 0), pool = 0.12 * Math.max(0, 1 - Math.hypot(x - 296, (y - 60) * 1.4) / 330);
+  if (x < edge) { const clod = smooth(x * 0.16, y * 0.3), fine = hash(x, y); px(x, y, SOIL, 0.4 + pool + (clod - 0.5) * 0.24 + (fine - 0.5) * 0.06 - (line ? 0.12 : 0)); }
+  else { const sx = x % 29, sy = (y - Y0 + 100) % 25, seam = sx === 0 || sy === 0, lip = sx === 1 || sy === 1, bolt = (sx === 4 || sx === 25) && (sy === 4 || sy === 21), stain = smooth(x * 0.07 + 40, y * 0.12); px(x, y, IRON, 0.5 + pool + (stain - 0.5) * 0.2 + (hash(x, y) - 0.5) * 0.09 + (seam ? -0.22 : lip ? 0.1 : bolt ? 0.24 : 0) - (line ? 0.1 : 0)); if (stain > 0.68 && hash(x, y) > 0.45) px(x, y, hex('4a3a36 5a4338 6c4f3e'), stain - 0.25 + hash(y, x) * 0.2); } }
+// Трава и корни на живой земле, корни заползают за границу
+for (let i = 0; i < 800; i++) { const r = Math.floor(hash(i, 1) * 5), x = Math.floor(hash(i, 2) * (X0 + front[r] * CW - 4)), y = Y0 + r * CH + 4 + Math.floor(hash(i, 3) * (CH - 5)), h = 2 + hash(i, 4) * 4; for (let k = 0; k < h; k++) px(x + Math.round(k * (hash(i, 5) - 0.5)), y - k, SOIL, 0.52 + k * 0.06); }
+for (let r = 0; r < 5; r++) for (let j = 0; j < 7; j++) { let x = X0 + front[r] * CW - 16, y = Y0 + r * CH + 5 + j * 6.5; for (let k = 0; k < 26 + hash(j, r) * 22; k++) { x += 0.9; y += (hash(k + j * 40, r) - 0.5) * 1.8; px(Math.round(x), Math.round(y), hex('2c3f2e 48603a 6f8449'), 0.75 - k * 0.012); px(Math.round(x), Math.round(y) + 1, IRON, 0.05); } }
+for (let i = 0; i < 60; i++) { const r = Math.floor(hash(i, 21) * 5), x = Math.floor(hash(i, 22) * (X0 + front[r] * CW - 18)), y = Y0 + r * CH + 6 + Math.floor(hash(i, 23) * (CH - 10)), c = hex(['b9b9a4', 'b5a45c', 'a87f84', '8f86a0'][i % 4]); for (const [u, v] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) px(x + u, y + v, c, 0.5); px(x, y, hex('8a7440'), 0.5); }
+const base = document.createElement('canvas'); base.width = W; base.height = H; base.getContext('2d').putImageData(ground, 0, 0);
+const tile = document.createElement('canvas'); tile.width = tile.height = SIZE; const T = tile.getContext('2d');
+function put(c, id, x, y, t, s) { T.putImageData(new ImageData(draw(id, t, s), SIZE, SIZE), 0, 0); c.fillStyle = 'rgba(10,16,20,.42)'; for (let i = -3; i <= 3; i++) { const w = Math.round(24 * Math.sqrt(1 - i * i / 12)); c.fillRect(Math.round(x) - w + 2, Math.round(y) + i, w * 2, 1); } c.drawImage(tile, Math.round(x) - 32, Math.round(y) - FOOT, 64, 64); }
+const units = [['dew', 0, 0], ['spit', 2, 0], ['shelf', 4, 0], ['tin', 5.3, 0], ['tin', 6.2, 0], ['dynamo', 8, 0], ['dew', 0, 1], ['spit', 1, 1], ['web', 2, 1], ['hopper', 4.5, 1], ['spit', 1, 2], ['shelf', 5, 2, 0.6], ['roller', 6.3, 2], ['dynamo', 8, 2], ['dew', 0, 3], ['spit', 2, 3], ['tin', 4.3, 3], ['hopper', 6.6, 3], ['dew', 0, 4], ['web', 1, 4], ['shelf', 4, 4], ['roller', 7, 4]];
+F.imageSmoothingEnabled = Q.imageSmoothingEnabled = false; F.scale(2, 2); Q.scale(4, 4); // разметка мельче точек вдвое, крупные бойцы ещё вдвое увеличены
+let last = 0;
+function frame(ms) { requestAnimationFrame(frame); if (ms - last < 80) return; last = ms; const t = ms / 1000; // 12 кадров в секунду, как в старых играх
+  F.drawImage(base, 0, 0);
+  units.forEach(([id, x, r, s], i) => put(F, id, X0 + (x + 0.5) * CW, Y0 + (r + 1) * CH - 6, t + i * 0.7, s));
+  for (const [r, a] of [[0, 3], [2, 2], [3, 3]]) { const x = Math.round(X0 + (a + (t * 0.7 + r * 0.3) % 1 * 1.4) * CW), y = Y0 + r * CH + 14; F.fillStyle = '#e08a1e'; F.fillRect(x - 6, y, 5, 2); F.fillStyle = '#ffc928'; F.fillRect(x - 1, y - 1, 4, 4); F.fillStyle = '#fff6c0'; F.fillRect(x + 1, y, 1, 1); }
+  Q.fillStyle = '#3b4446'; Q.fillRect(0, 0, 300, 152); list.forEach(([id], i) => put(Q, id, 37.5 + i % 4 * 75, 68 + Math.floor(i / 4) * 76, t + i, undefined)); }
+requestAnimationFrame(frame);
+</script></html>
