@@ -87,7 +87,7 @@
 
 ## Обучить заново
 
-Всё лежит в `tools/dream`. Картины, веса обучения и учебник попадают в `tools/dream/work`, в git их нет. Обучению нужны видеокарта NVIDIA и Python с PyTorch в `tools/dream/work/venv`, разметке — Qwen4 и llama.cpp, как для [живых мыслей Qwen4](../README.md#живые-мысли-qwen4). Команды запускаются из `tools/dream`.
+Всё лежит в `tools/dream`. Картины, веса обучения и учебник попадают в `tools/dream/work`, в git их нет. Обучению нужны видеокарта NVIDIA и Python с PyTorch в `tools/dream/work/venv`, разметке — Qwen4 и llama.cpp, как для [живых мыслей Qwen4](build.md#живые-мысли-qwen4). Команды запускаются из `tools/dream`.
 
 | Шаг | Файл |
 | --- | --- |

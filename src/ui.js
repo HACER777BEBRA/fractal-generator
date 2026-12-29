@@ -116,13 +116,13 @@ window.createUI = function (app) {
   }
 
   // ---------- Выдвижные списки: избранное и музыка ----------
-  const sheets = { tune: [$('tune'), $('b-tune')], favorites: [$('favorites'), $('b-list')], music: [$('music'), $('b-music')] };
+  const sheets = { tune: [$('tune'), $('b-tune')], keys: [$('keys'), $('b-keys')], favorites: [$('favorites'), $('b-list')], music: [$('music'), $('b-music')] };
   function closeSheets() { for (const [sheet, button] of Object.values(sheets)) { sheet.hidden = true; button.setAttribute('aria-expanded', false); } app.configure({ hold: false }); }
   function toggleSheet(name) {
     const [sheet, button] = sheets[name], open = sheet.hidden;
     closeSheets();
     if (!open) return;
-    if (name === 'favorites') fillFavorites(); else if (name === 'music') fillMusic(); else { fillTune(); app.configure({ hold: true }); }
+    if (name === 'favorites') fillFavorites(); else if (name === 'music') fillMusic(); else { if (name === 'tune') fillTune(); app.configure({ hold: true }); } // из окошка с клавишами вернутся к параметрам той же сцены
     sheet.hidden = false; button.setAttribute('aria-expanded', true); awake();
   }
 
@@ -221,6 +221,10 @@ window.createUI = function (app) {
   seed.onkeydown = (e) => { if (e.key === 'Enter') seed.blur(); };
   $('dice').onclick = (e) => { setSeed(Math.floor(Math.random() * 2 ** 32)); updateTune(); if (e.detail) e.currentTarget.blur(); };
   $('reset').onclick = (e) => { if (app.paused) pause(); app.resetKnobs(); if (e.detail) e.currentTarget.blur(); };
+
+  $('b-keys').hidden = touch; // на телефоне нажимать нечего
+  $('b-keys').onclick = (e) => { toggleSheet('keys'); if (!e.detail) $('b-back').focus(); }; // открыли с клавиатуры — фокус не теряется
+  $('b-back').onclick = (e) => { toggleSheet('tune'); if (!e.detail) $('b-keys').focus(); };
 
   // ---------- Меню слева: поиск, превью, настройки ----------
   const plain = (t) => t.toLowerCase().replace(/ё/g, 'е');

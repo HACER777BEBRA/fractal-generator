@@ -3,6 +3,7 @@
 Генератор фракталов: страница с генеративной графикой на WebGL2. Чистые JavaScript и GLSL, без зависимостей и сборки.
 
 - [README.md](README.md) — что внутри, управление, параметры адреса.
+- [docs/build.md](docs/build.md) — запуск из исходников, сборка `.exe` и `.apk`.
 - [docs/architecture.md](docs/architecture.md) — как устроен показ. Прочитайте перед правкой `main.js`, `engine.js`, `zoom.js` или `shaders.js`.
 - [docs/scenes.md](docs/scenes.md) — как добавить или изменить сцену, полный список шагов.
 - [docs/dream.md](docs/dream.md) — обученные сети. Прочитайте перед правкой `scenes-dream-paint.js`, `scenes-dream-reader.js` и `tools/dream`.
@@ -55,7 +56,7 @@ node tools/build-apk.mjs      # собрать dist/FractalGenerator.apk (JDK и
 
 ## Документация
 
-Меняете поведение — обновите и текст: клавиши, параметры адреса и число сцен в `README.md`, устройство в `docs/architecture.md`, возможности `KIT`, `ctx` и параметров в `docs/scenes.md`.
+Меняете поведение — обновите и текст: клавиши в окошке `#keys` в `index.html`, полёт в клетке в `docs/cell.md`, параметры адреса и число сцен в `README.md`, запуск и сборку в `docs/build.md`, устройство в `docs/architecture.md`, возможности `KIT`, `ctx` и параметров в `docs/scenes.md`.
 
 ## Git
 
